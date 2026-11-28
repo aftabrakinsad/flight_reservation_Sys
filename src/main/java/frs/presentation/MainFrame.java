@@ -1,9 +1,11 @@
 package frs.presentation;
 
 import frs.business.control.AuthController;
+import frs.business.control.FlightSearchController;
 import frs.business.domain.User;
 import frs.presentation.auth.LoginPanel;
 import frs.presentation.common.DashboardPanel;
+import frs.presentation.customer.CustomerDashboardPanel;
 
 import javax.swing.*;
 import java.awt.*;
@@ -11,7 +13,8 @@ import java.awt.*;
 /**
  * Root window. Holds a CardLayout with exactly two cards: LOGIN and APP.
  * On successful login the APP card's content is rebuilt based on the
- * logged-in user's role (see DashboardPanel for the current placeholder).
+ * logged-in user's role (see DashboardPanel for the Agent/Admin placeholder,
+ * CustomerDashboardPanel for the Customer role).
  */
 public class MainFrame extends JFrame {
     private static final String CARD_LOGIN = "LOGIN";
@@ -21,10 +24,12 @@ public class MainFrame extends JFrame {
     private final JPanel rootPanel = new JPanel(cardLayout);
     private final JPanel appContainer = new JPanel(new BorderLayout());
     private final AuthController authController;
+    private final FlightSearchController flightSearchController;
 
-    public MainFrame(AuthController authController) {
+    public MainFrame(AuthController authController, FlightSearchController flightSearchController) {
         super("Flight Reservation System");
         this.authController = authController;
+        this.flightSearchController = flightSearchController;
 
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(800, 600);
@@ -40,7 +45,11 @@ public class MainFrame extends JFrame {
 
     private void onLoginSuccess(User user) {
         appContainer.removeAll();
-        appContainer.add(new DashboardPanel(user, authController, this::onLogout), BorderLayout.CENTER);
+        JPanel dashboard = switch (user.getRole()) {
+            case CUSTOMER -> new CustomerDashboardPanel(user, authController, flightSearchController, this::onLogout);
+            case AGENT, ADMIN -> new DashboardPanel(user, authController, this::onLogout);
+        };
+        appContainer.add(dashboard, BorderLayout.CENTER);
         appContainer.revalidate();
         appContainer.repaint();
         cardLayout.show(rootPanel, CARD_APP);

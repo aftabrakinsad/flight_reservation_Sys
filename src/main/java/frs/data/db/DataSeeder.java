@@ -1,30 +1,41 @@
 package frs.data.db;
 
+import frs.business.domain.Aircraft;
+import frs.business.domain.Flight;
 import frs.business.domain.Role;
+import frs.data.dao.AircraftDAO;
 import frs.data.dao.CustomerDAO;
+import frs.data.dao.FlightDAO;
+import frs.data.dao.SQLiteAircraftDAO;
 import frs.data.dao.SQLiteCustomerDAO;
+import frs.data.dao.SQLiteFlightDAO;
 import frs.data.dao.SQLiteUserDAO;
 import frs.data.dao.UserDAO;
 import frs.util.PasswordUtil;
 
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDateTime;
 
 /**
- * Seeds a handful of demo accounts on first run so the app is demoable
- * without manual data entry. Each functional-requirement PR extends this
- * with the sample data it needs (flights, promotions, etc.).
+ * Seeds a handful of demo accounts and flights on first run so the app is
+ * demoable without manual data entry. Each functional-requirement PR extends
+ * this with the sample data it needs (promotions, reservations, etc.).
  */
 public final class DataSeeder {
     private DataSeeder() {}
 
     public static void seedIfEmpty() {
-        UserDAO userDAO = new SQLiteUserDAO();
-        CustomerDAO customerDAO = new SQLiteCustomerDAO();
+        seedUsersIfEmpty();
+        seedFlightsIfEmpty();
+    }
 
-        if (!isUsersTableEmpty()) {
+    private static void seedUsersIfEmpty() {
+        if (!isTableEmpty("users")) {
             return;
         }
+        UserDAO userDAO = new SQLiteUserDAO();
+        CustomerDAO customerDAO = new SQLiteCustomerDAO();
 
         seedUser(userDAO, customerDAO, "admin", "admin123", Role.ADMIN, "System Administrator", "admin@flightres.local");
         seedUser(userDAO, customerDAO, "agent1", "agent123", Role.AGENT, "Alice Agent", "agent1@flightres.local");
@@ -44,13 +55,56 @@ public final class DataSeeder {
         }
     }
 
-    private static boolean isUsersTableEmpty() {
+    private static void seedFlightsIfEmpty() {
+        if (!isTableEmpty("flights")) {
+            return;
+        }
+        AircraftDAO aircraftDAO = new SQLiteAircraftDAO();
+        FlightDAO flightDAO = new SQLiteFlightDAO();
+
+        Aircraft a320 = aircraftDAO.insert("Airbus A320", 150);
+        Aircraft b737 = aircraftDAO.insert("Boeing 737", 160);
+        Aircraft e190 = aircraftDAO.insert("Embraer E190", 100);
+
+        LocalDateTime now = LocalDateTime.now();
+
+        seedFlight(flightDAO, "SB101", "SkyBook Air", "Calgary", "Toronto", now.plusDays(1).withHour(8).withMinute(0), a320, 150, 249.99, 150);
+        seedFlight(flightDAO, "SB102", "SkyBook Air", "Toronto", "Calgary", now.plusDays(1).withHour(14).withMinute(30), a320, 150, 259.99, 150);
+        seedFlight(flightDAO, "SB201", "SkyBook Air", "Calgary", "Vancouver", now.plusDays(2).withHour(9).withMinute(15), b737, 160, 189.99, 160);
+        seedFlight(flightDAO, "SB202", "SkyBook Air", "Vancouver", "Calgary", now.plusDays(2).withHour(17).withMinute(45), b737, 160, 199.99, 160);
+        seedFlight(flightDAO, "NW305", "Northwind Airlines", "Calgary", "Edmonton", now.plusDays(1).withHour(11).withMinute(0), e190, 100, 99.99, 100);
+        seedFlight(flightDAO, "NW306", "Northwind Airlines", "Edmonton", "Calgary", now.plusDays(1).withHour(19).withMinute(20), e190, 100, 109.99, 100);
+        seedFlight(flightDAO, "NW410", "Northwind Airlines", "Calgary", "Montreal", now.plusDays(3).withHour(7).withMinute(30), b737, 160, 349.99, 160);
+        seedFlight(flightDAO, "NW411", "Northwind Airlines", "Montreal", "Calgary", now.plusDays(4).withHour(20).withMinute(0), b737, 160, 359.99, 160);
+        seedFlight(flightDAO, "AV550", "Aurora Vista", "Toronto", "Vancouver", now.plusDays(5).withHour(6).withMinute(45), a320, 150, 279.99, 150);
+        seedFlight(flightDAO, "AV551", "Aurora Vista", "Vancouver", "Toronto", now.plusDays(6).withHour(22).withMinute(10), a320, 150, 289.99, 150);
+        seedFlight(flightDAO, "AV620", "Aurora Vista", "Calgary", "Toronto", now.plusDays(7).withHour(13).withMinute(0), e190, 100, 229.99, 100);
+
+        // Near-full flight: only 2 seats left, to exercise the low-availability path.
+        Flight nearFull = seedFlight(flightDAO, "SB150", "SkyBook Air", "Calgary", "Toronto", now.plusDays(2).withHour(6).withMinute(0), a320, 150, 219.99, 150);
+        flightDAO.updateAvailableSeats(nearFull.getId(), 2);
+
+        // Cancelled flight: should never show up in search results.
+        Flight cancelled = seedFlight(flightDAO, "NW999", "Northwind Airlines", "Calgary", "Vancouver", now.plusDays(3).withHour(10).withMinute(0), b737, 160, 189.99, 160);
+        cancelled.setStatus(Flight.Status.CANCELLED);
+        flightDAO.update(cancelled);
+    }
+
+    private static Flight seedFlight(FlightDAO flightDAO, String flightNumber, String airline, String origin,
+                                      String destination, LocalDateTime departure, Aircraft aircraft,
+                                      int totalSeats, double price, int durationMinutesHint) {
+        LocalDateTime arrival = departure.plusMinutes(Math.max(60, durationMinutesHint));
+        return flightDAO.insert(flightNumber, airline, origin, destination, departure, arrival,
+                aircraft.getId(), totalSeats, price);
+    }
+
+    private static boolean isTableEmpty(String tableName) {
         try (Statement st = DatabaseManager.getInstance().getConnection().createStatement()) {
-            var rs = st.executeQuery("SELECT COUNT(*) AS c FROM users");
+            var rs = st.executeQuery("SELECT COUNT(*) AS c FROM " + tableName);
             rs.next();
             return rs.getInt("c") == 0;
         } catch (SQLException e) {
-            throw new RuntimeException("Failed to check users table", e);
+            throw new RuntimeException("Failed to check table " + tableName, e);
         }
     }
 }
