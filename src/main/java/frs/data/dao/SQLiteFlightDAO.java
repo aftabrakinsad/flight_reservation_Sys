@@ -45,25 +45,33 @@ public class SQLiteFlightDAO implements FlightDAO {
 
     @Override
     public List<Flight> search(String origin, String destination, LocalDate date, String airline) {
-        StringBuilder sql = new StringBuilder("SELECT * FROM flights WHERE status = 'SCHEDULED'");
+        // Joined against airports so origin/destination can be matched by either
+        // IATA code ("YYC") or city name ("Calgary") — whatever the user typed.
+        StringBuilder sql = new StringBuilder(
+                "SELECT f.* FROM flights f " +
+                "JOIN airports ao ON f.origin = ao.code " +
+                "JOIN airports ad ON f.destination = ad.code " +
+                "WHERE f.status = 'SCHEDULED'");
         List<Object> params = new ArrayList<>();
         if (origin != null && !origin.isBlank()) {
-            sql.append(" AND origin LIKE ?");
+            sql.append(" AND (ao.code LIKE ? OR ao.city LIKE ?)");
+            params.add("%" + origin + "%");
             params.add("%" + origin + "%");
         }
         if (destination != null && !destination.isBlank()) {
-            sql.append(" AND destination LIKE ?");
+            sql.append(" AND (ad.code LIKE ? OR ad.city LIKE ?)");
+            params.add("%" + destination + "%");
             params.add("%" + destination + "%");
         }
         if (date != null) {
-            sql.append(" AND date(departure_datetime) = ?");
+            sql.append(" AND date(f.departure_datetime) = ?");
             params.add(date.toString());
         }
         if (airline != null && !airline.isBlank()) {
-            sql.append(" AND airline LIKE ?");
+            sql.append(" AND f.airline LIKE ?");
             params.add("%" + airline + "%");
         }
-        sql.append(" ORDER BY departure_datetime");
+        sql.append(" ORDER BY f.departure_datetime");
         try (PreparedStatement ps = conn().prepareStatement(sql.toString())) {
             for (int i = 0; i < params.size(); i++) {
                 ps.setObject(i + 1, params.get(i));
@@ -75,6 +83,18 @@ public class SQLiteFlightDAO implements FlightDAO {
             }
         } catch (SQLException e) {
             throw new RuntimeException("Failed to search flights", e);
+        }
+    }
+
+    @Override
+    public List<String> distinctAirlines() {
+        String sql = "SELECT DISTINCT airline FROM flights ORDER BY airline";
+        List<String> result = new ArrayList<>();
+        try (PreparedStatement ps = conn().prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) result.add(rs.getString("airline"));
+            return result;
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to find distinct airlines", e);
         }
     }
 

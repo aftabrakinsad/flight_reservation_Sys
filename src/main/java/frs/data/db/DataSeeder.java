@@ -4,9 +4,11 @@ import frs.business.domain.Aircraft;
 import frs.business.domain.Flight;
 import frs.business.domain.Role;
 import frs.data.dao.AircraftDAO;
+import frs.data.dao.AirportDAO;
 import frs.data.dao.CustomerDAO;
 import frs.data.dao.FlightDAO;
 import frs.data.dao.SQLiteAircraftDAO;
+import frs.data.dao.SQLiteAirportDAO;
 import frs.data.dao.SQLiteCustomerDAO;
 import frs.data.dao.SQLiteFlightDAO;
 import frs.data.dao.SQLiteUserDAO;
@@ -27,7 +29,20 @@ public final class DataSeeder {
 
     public static void seedIfEmpty() {
         seedUsersIfEmpty();
+        seedAirportsIfEmpty();
         seedFlightsIfEmpty();
+    }
+
+    private static void seedAirportsIfEmpty() {
+        if (!isTableEmpty("airports")) {
+            return;
+        }
+        AirportDAO airportDAO = new SQLiteAirportDAO();
+        airportDAO.insert("YYC", "Calgary");
+        airportDAO.insert("YYZ", "Toronto");
+        airportDAO.insert("YVR", "Vancouver");
+        airportDAO.insert("YEG", "Edmonton");
+        airportDAO.insert("YUL", "Montreal");
     }
 
     private static void seedUsersIfEmpty() {
@@ -68,24 +83,24 @@ public final class DataSeeder {
 
         LocalDateTime now = LocalDateTime.now();
 
-        seedFlight(flightDAO, "SB101", "SkyBook Air", "Calgary", "Toronto", now.plusDays(1).withHour(8).withMinute(0), a320, 150, 249.99, 150);
-        seedFlight(flightDAO, "SB102", "SkyBook Air", "Toronto", "Calgary", now.plusDays(1).withHour(14).withMinute(30), a320, 150, 259.99, 150);
-        seedFlight(flightDAO, "SB201", "SkyBook Air", "Calgary", "Vancouver", now.plusDays(2).withHour(9).withMinute(15), b737, 160, 189.99, 160);
-        seedFlight(flightDAO, "SB202", "SkyBook Air", "Vancouver", "Calgary", now.plusDays(2).withHour(17).withMinute(45), b737, 160, 199.99, 160);
-        seedFlight(flightDAO, "NW305", "Northwind Airlines", "Calgary", "Edmonton", now.plusDays(1).withHour(11).withMinute(0), e190, 100, 99.99, 100);
-        seedFlight(flightDAO, "NW306", "Northwind Airlines", "Edmonton", "Calgary", now.plusDays(1).withHour(19).withMinute(20), e190, 100, 109.99, 100);
-        seedFlight(flightDAO, "NW410", "Northwind Airlines", "Calgary", "Montreal", now.plusDays(3).withHour(7).withMinute(30), b737, 160, 349.99, 160);
-        seedFlight(flightDAO, "NW411", "Northwind Airlines", "Montreal", "Calgary", now.plusDays(4).withHour(20).withMinute(0), b737, 160, 359.99, 160);
-        seedFlight(flightDAO, "AV550", "Aurora Vista", "Toronto", "Vancouver", now.plusDays(5).withHour(6).withMinute(45), a320, 150, 279.99, 150);
-        seedFlight(flightDAO, "AV551", "Aurora Vista", "Vancouver", "Toronto", now.plusDays(6).withHour(22).withMinute(10), a320, 150, 289.99, 150);
-        seedFlight(flightDAO, "AV620", "Aurora Vista", "Calgary", "Toronto", now.plusDays(7).withHour(13).withMinute(0), e190, 100, 229.99, 100);
+        seedFlight(flightDAO, "SB101", "SkyBook Air", "YYC", "YYZ", now.plusDays(1).withHour(8).withMinute(0), a320, 150, 249.99, 150);
+        seedFlight(flightDAO, "SB102", "SkyBook Air", "YYZ", "YYC", now.plusDays(1).withHour(14).withMinute(30), a320, 150, 259.99, 150);
+        seedFlight(flightDAO, "SB201", "SkyBook Air", "YYC", "YVR", now.plusDays(2).withHour(9).withMinute(15), b737, 160, 189.99, 160);
+        seedFlight(flightDAO, "SB202", "SkyBook Air", "YVR", "YYC", now.plusDays(2).withHour(17).withMinute(45), b737, 160, 199.99, 160);
+        seedFlight(flightDAO, "NW305", "Northwind Airlines", "YYC", "YEG", now.plusDays(1).withHour(11).withMinute(0), e190, 100, 99.99, 100);
+        seedFlight(flightDAO, "NW306", "Northwind Airlines", "YEG", "YYC", now.plusDays(1).withHour(19).withMinute(20), e190, 100, 109.99, 100);
+        seedFlight(flightDAO, "NW410", "Northwind Airlines", "YYC", "YUL", now.plusDays(3).withHour(7).withMinute(30), b737, 160, 349.99, 160);
+        seedFlight(flightDAO, "NW411", "Northwind Airlines", "YUL", "YYC", now.plusDays(4).withHour(20).withMinute(0), b737, 160, 359.99, 160);
+        seedFlight(flightDAO, "AV550", "Aurora Vista", "YYZ", "YVR", now.plusDays(5).withHour(6).withMinute(45), a320, 150, 279.99, 150);
+        seedFlight(flightDAO, "AV551", "Aurora Vista", "YVR", "YYZ", now.plusDays(6).withHour(22).withMinute(10), a320, 150, 289.99, 150);
+        seedFlight(flightDAO, "AV620", "Aurora Vista", "YYC", "YYZ", now.plusDays(7).withHour(13).withMinute(0), e190, 100, 229.99, 100);
 
         // Near-full flight: only 2 seats left, to exercise the low-availability path.
-        Flight nearFull = seedFlight(flightDAO, "SB150", "SkyBook Air", "Calgary", "Toronto", now.plusDays(2).withHour(6).withMinute(0), a320, 150, 219.99, 150);
+        Flight nearFull = seedFlight(flightDAO, "SB150", "SkyBook Air", "YYC", "YYZ", now.plusDays(2).withHour(6).withMinute(0), a320, 150, 219.99, 150);
         flightDAO.updateAvailableSeats(nearFull.getId(), 2);
 
         // Cancelled flight: should never show up in search results.
-        Flight cancelled = seedFlight(flightDAO, "NW999", "Northwind Airlines", "Calgary", "Vancouver", now.plusDays(3).withHour(10).withMinute(0), b737, 160, 189.99, 160);
+        Flight cancelled = seedFlight(flightDAO, "NW999", "Northwind Airlines", "YYC", "YVR", now.plusDays(3).withHour(10).withMinute(0), b737, 160, 189.99, 160);
         cancelled.setStatus(Flight.Status.CANCELLED);
         flightDAO.update(cancelled);
     }

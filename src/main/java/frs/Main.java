@@ -4,6 +4,7 @@ import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatLightLaf;
 import frs.business.control.AuthController;
 import frs.business.control.FlightSearchController;
+import frs.data.dao.SQLiteAirportDAO;
 import frs.data.dao.SQLiteCustomerDAO;
 import frs.data.dao.SQLiteFlightDAO;
 import frs.data.dao.SQLiteUserDAO;
@@ -22,7 +23,7 @@ public class Main {
         DataSeeder.seedIfEmpty();
 
         AuthController authController = new AuthController(new SQLiteUserDAO(), new SQLiteCustomerDAO());
-        FlightSearchController flightSearchController = new FlightSearchController(new SQLiteFlightDAO());
+        FlightSearchController flightSearchController = new FlightSearchController(new SQLiteFlightDAO(), new SQLiteAirportDAO());
 
         SwingUtilities.invokeLater(() -> {
             MainFrame frame = new MainFrame(authController, flightSearchController);
