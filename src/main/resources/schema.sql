@@ -28,12 +28,17 @@ CREATE TABLE IF NOT EXISTS aircraft (
     capacity INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS airports (
+    code TEXT PRIMARY KEY, -- 3-letter IATA code, e.g. 'YYC'
+    city TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS flights (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     flight_number TEXT NOT NULL,
     airline TEXT NOT NULL,
-    origin TEXT NOT NULL,
-    destination TEXT NOT NULL,
+    origin TEXT NOT NULL REFERENCES airports(code),
+    destination TEXT NOT NULL REFERENCES airports(code),
     departure_datetime TEXT NOT NULL,
     arrival_datetime TEXT NOT NULL,
     aircraft_id INTEGER REFERENCES aircraft(id),
