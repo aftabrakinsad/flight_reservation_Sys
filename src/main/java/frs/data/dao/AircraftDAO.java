@@ -1,0 +1,12 @@
+package frs.data.dao;
+
+import frs.business.domain.Aircraft;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface AircraftDAO {
+    List<Aircraft> findAll();
+    Optional<Aircraft> findById(int id);
+    Aircraft insert(String model, int capacity);
+}

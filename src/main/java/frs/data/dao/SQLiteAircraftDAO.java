@@ -1,0 +1,62 @@
+package frs.data.dao;
+
+import frs.business.domain.Aircraft;
+import frs.data.db.DatabaseManager;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+public class SQLiteAircraftDAO implements AircraftDAO {
+    private Connection conn() { return DatabaseManager.getInstance().getConnection(); }
+
+    @Override
+    public List<Aircraft> findAll() {
+        String sql = "SELECT * FROM aircraft ORDER BY model";
+        List<Aircraft> result = new ArrayList<>();
+        try (PreparedStatement ps = conn().prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) result.add(map(rs));
+            return result;
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to find aircraft", e);
+        }
+    }
+
+    @Override
+    public Optional<Aircraft> findById(int id) {
+        String sql = "SELECT * FROM aircraft WHERE id = ?";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setInt(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to find aircraft by id", e);
+        }
+    }
+
+    @Override
+    public Aircraft insert(String model, int capacity) {
+        String sql = "INSERT INTO aircraft (model, capacity) VALUES (?, ?)";
+        try (PreparedStatement ps = conn().prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, model);
+            ps.setInt(2, capacity);
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                return new Aircraft(keys.getInt(1), model, capacity);
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to insert aircraft", e);
+        }
+    }
+
+    private Aircraft map(ResultSet rs) throws SQLException {
+        return new Aircraft(rs.getInt("id"), rs.getString("model"), rs.getInt("capacity"));
+    }
+}
