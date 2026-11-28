@@ -1,6 +1,7 @@
 package frs.presentation;
 
 import frs.business.control.AuthController;
+import frs.business.control.CustomerController;
 import frs.business.control.FlightSearchController;
 import frs.business.domain.User;
 import frs.presentation.auth.LoginPanel;
@@ -25,11 +26,14 @@ public class MainFrame extends JFrame {
     private final JPanel appContainer = new JPanel(new BorderLayout());
     private final AuthController authController;
     private final FlightSearchController flightSearchController;
+    private final CustomerController customerController;
 
-    public MainFrame(AuthController authController, FlightSearchController flightSearchController) {
+    public MainFrame(AuthController authController, FlightSearchController flightSearchController,
+                      CustomerController customerController) {
         super("Flight Reservation System");
         this.authController = authController;
         this.flightSearchController = flightSearchController;
+        this.customerController = customerController;
 
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(800, 600);
@@ -46,7 +50,7 @@ public class MainFrame extends JFrame {
     private void onLoginSuccess(User user) {
         appContainer.removeAll();
         JPanel dashboard = switch (user.getRole()) {
-            case CUSTOMER -> new CustomerDashboardPanel(user, authController, flightSearchController, this::onLogout);
+            case CUSTOMER -> new CustomerDashboardPanel(user, authController, flightSearchController, customerController, this::onLogout);
             case AGENT, ADMIN -> new DashboardPanel(user, authController, this::onLogout);
         };
         appContainer.add(dashboard, BorderLayout.CENTER);
