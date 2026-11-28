@@ -2,40 +2,91 @@ package frs.presentation.auth;
 
 import frs.business.control.AuthController;
 import frs.business.domain.User;
+import frs.presentation.common.GradientPanel;
+import frs.presentation.common.RoundedPanel;
+import frs.presentation.common.Theme;
 
 import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.util.Optional;
 import java.util.function.Consumer;
 
-public class LoginPanel extends JPanel {
+public class LoginPanel extends GradientPanel {
     public LoginPanel(AuthController authController, Consumer<User> onLoginSuccess) {
-        setLayout(new GridBagLayout());
+        super(new GridBagLayout(), Theme.PRIMARY_DARK, Theme.PRIMARY);
+
+        RoundedPanel card = new RoundedPanel(new GridBagLayout(), 24, Theme.SURFACE);
+        card.setBorder(new EmptyBorder(36, 44, 30, 44));
+        card.setPreferredSize(new Dimension(380, 420));
+
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(6, 6, 6, 6);
+        gbc.insets = new Insets(6, 0, 6, 0);
         gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.gridx = 0;
 
-        JLabel titleLabel = new JLabel("Flight Reservation System", SwingConstants.CENTER);
-        titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD, 20f));
-        gbc.gridx = 0; gbc.gridy = 0; gbc.gridwidth = 2;
-        add(titleLabel, gbc);
+        JLabel badge = new JLabel("✈", SwingConstants.CENTER); // airplane glyph
+        badge.setFont(badge.getFont().deriveFont(36f));
+        badge.setForeground(Theme.PRIMARY);
+        badge.setAlignmentX(Component.CENTER_ALIGNMENT);
+        gbc.gridy = 0;
+        card.add(badge, gbc);
 
-        JTextField usernameField = new JTextField(16);
-        JPasswordField passwordField = new JPasswordField(16);
-        JLabel errorLabel = new JLabel(" ");
-        errorLabel.setForeground(Color.RED);
+        JLabel titleLabel = new JLabel("SkyBook", SwingConstants.CENTER);
+        titleLabel.setFont(Theme.FONT_TITLE);
+        titleLabel.setForeground(Theme.PRIMARY_DARK);
+        gbc.gridy = 1;
+        card.add(titleLabel, gbc);
 
-        gbc.gridwidth = 1;
-        gbc.gridy = 1; gbc.gridx = 0; add(new JLabel("Username:"), gbc);
-        gbc.gridx = 1; add(usernameField, gbc);
-        gbc.gridy = 2; gbc.gridx = 0; add(new JLabel("Password:"), gbc);
-        gbc.gridx = 1; add(passwordField, gbc);
+        JLabel subtitleLabel = new JLabel("Sign in to manage your bookings", SwingConstants.CENTER);
+        subtitleLabel.setFont(Theme.FONT_SUBTITLE);
+        subtitleLabel.setForeground(Theme.MUTED_TEXT);
+        gbc.gridy = 2;
+        gbc.insets = new Insets(0, 0, 18, 0);
+        card.add(subtitleLabel, gbc);
 
-        JButton loginButton = new JButton("Login");
-        gbc.gridy = 3; gbc.gridx = 0; gbc.gridwidth = 2;
-        add(loginButton, gbc);
+        JLabel usernameLabel = new JLabel("Username");
+        usernameLabel.setFont(Theme.FONT_LABEL);
+        gbc.insets = new Insets(4, 0, 2, 0);
+        gbc.gridy = 3;
+        card.add(usernameLabel, gbc);
+
+        JTextField usernameField = new JTextField();
+        usernameField.putClientProperty("JComponent.minimumWidth", 0);
         gbc.gridy = 4;
-        add(errorLabel, gbc);
+        gbc.insets = new Insets(0, 0, 10, 0);
+        card.add(usernameField, gbc);
+
+        JLabel passwordLabel = new JLabel("Password");
+        passwordLabel.setFont(Theme.FONT_LABEL);
+        gbc.gridy = 5;
+        gbc.insets = new Insets(4, 0, 2, 0);
+        card.add(passwordLabel, gbc);
+
+        JPasswordField passwordField = new JPasswordField();
+        gbc.gridy = 6;
+        gbc.insets = new Insets(0, 0, 4, 0);
+        card.add(passwordField, gbc);
+
+        JLabel errorLabel = new JLabel(" ", SwingConstants.CENTER);
+        errorLabel.setForeground(new Color(0xD64545));
+        errorLabel.setFont(Theme.FONT_LABEL);
+        gbc.gridy = 7;
+        gbc.insets = new Insets(0, 0, 10, 0);
+        card.add(errorLabel, gbc);
+
+        JButton loginButton = new JButton("Sign In");
+        loginButton.putClientProperty("JButton.buttonType", "roundRect");
+        loginButton.setFont(Theme.FONT_LABEL.deriveFont(Font.BOLD, 14f));
+        loginButton.setBackground(Theme.PRIMARY);
+        loginButton.setForeground(Color.WHITE);
+        loginButton.setFocusPainted(false);
+        loginButton.setPreferredSize(new Dimension(0, 38));
+        gbc.gridy = 8;
+        gbc.insets = new Insets(6, 0, 0, 0);
+        card.add(loginButton, gbc);
+
+        add(card);
 
         Runnable attemptLogin = () -> {
             String username = usernameField.getText().trim();
