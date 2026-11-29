@@ -14,5 +14,10 @@ public class ConfirmedState implements ReservationState {
     }
 
     @Override
+    public void expire(Reservation reservation) {
+        throw new IllegalStateException("A confirmed reservation cannot expire");
+    }
+
+    @Override
     public String getName() { return "CONFIRMED"; }
 }

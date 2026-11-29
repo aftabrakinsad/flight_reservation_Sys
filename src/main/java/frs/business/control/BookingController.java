@@ -1,100 +1,189 @@
 package frs.business.control;
 
+import frs.business.domain.Aircraft;
 import frs.business.domain.Flight;
-import frs.business.domain.Payment;
+import frs.business.domain.PriceQuote;
+import frs.business.domain.Promotion;
 import frs.business.domain.Reservation;
+import frs.business.domain.Seat;
+import frs.business.domain.SeatAvailability;
+import frs.business.domain.StandardRefundPolicy;
+import frs.data.dao.AircraftDAO;
 import frs.data.dao.FlightDAO;
-import frs.data.dao.PaymentDAO;
 import frs.data.dao.ReservationDAO;
+import frs.data.db.TransactionManager;
 import frs.util.ConfirmationCodeGenerator;
+import frs.util.DateTimeUtil;
 
+import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 /**
- * Control class for the "Book a flight" use case. Each reservation's lifecycle
- * is driven through frs.business.state.ReservationState; this controller never
- * flips a status string directly, it calls the domain object's confirm()/cancel().
+ * Control class for the "Book a flight" use case, plus modifying and
+ * cancelling an existing reservation. Each reservation's lifecycle is driven
+ * through frs.business.state.ReservationState; this controller never flips a
+ * status string directly, it calls the domain object's confirm()/cancel()/expire().
+ *
+ * Deliberately depends on PromotionController and PaymentController (not just
+ * DAOs, unlike other controllers in this codebase) because duplicating the
+ * promo-code and payment/refund rules here would create a second source of
+ * truth for them.
  */
 public class BookingController {
+    private static final int HOLD_MINUTES = 15;
+
     private final ReservationDAO reservationDAO;
     private final FlightDAO flightDAO;
-    private final PaymentDAO paymentDAO;
+    private final AircraftDAO aircraftDAO;
+    private final PromotionController promotionController;
+    private final PaymentController paymentController;
 
-    public BookingController(ReservationDAO reservationDAO, FlightDAO flightDAO, PaymentDAO paymentDAO) {
+    public BookingController(ReservationDAO reservationDAO, FlightDAO flightDAO, AircraftDAO aircraftDAO,
+                              PromotionController promotionController, PaymentController paymentController) {
         this.reservationDAO = reservationDAO;
         this.flightDAO = flightDAO;
-        this.paymentDAO = paymentDAO;
+        this.aircraftDAO = aircraftDAO;
+        this.promotionController = promotionController;
+        this.paymentController = paymentController;
     }
 
-    public Reservation createReservation(int customerId, int flightId, int seats, Integer createdByUserId) {
-        Flight flight = flightDAO.findById(flightId)
-                .orElseThrow(() -> new IllegalArgumentException("Flight not found"));
-        if (!flight.hasAvailability(seats)) {
-            throw new IllegalStateException("Not enough available seats on this flight");
-        }
-        double totalPrice = flight.getPrice() * seats;
-        String code = ConfirmationCodeGenerator.generate();
-        Reservation reservation = reservationDAO.insert(code, customerId, flightId, seats, totalPrice, createdByUserId);
-        flightDAO.updateAvailableSeats(flightId, flight.getAvailableSeats() - seats);
-        return reservation;
+    /** Preview only, no writes. Must use the exact same pricing path createBooking uses at commit time. */
+    public PromoQuote quote(Flight flight, Seat seat, String promoCode) {
+        boolean codeTyped = promoCode != null && !promoCode.isBlank();
+        Promotion promotion = promotionController.resolveCode(promoCode).orElse(null);
+        boolean codeRejected = codeTyped && promotion == null;
+        PriceQuote priceQuote = promotionController.pricingFor(promotion).price(flight, seat);
+        return new PromoQuote(priceQuote, promotion, codeRejected);
     }
 
-    public Reservation confirmReservation(int reservationId) {
-        Reservation reservation = requireReservation(reservationId);
-        reservation.confirm();
-        reservationDAO.updateStatus(reservationId, reservation.getStatus());
-        return reservation;
+    public List<String> findTakenSeats(int flightId) {
+        return reservationDAO.findTakenSeatLabels(flightId);
     }
 
-    public Reservation cancelReservation(int reservationId) {
-        Reservation reservation = requireReservation(reservationId);
-        reservation.cancel();
-        reservationDAO.updateStatus(reservationId, reservation.getStatus());
-        flightDAO.findById(reservation.getFlightId()).ifPresent(flight ->
-                flightDAO.updateAvailableSeats(flight.getId(), flight.getAvailableSeats() + reservation.getSeatsBooked()));
-        return reservation;
+    /** Re-validates everything fresh, inside a transaction, independent of what a preview dialog showed. */
+    public Reservation createBooking(int customerId, int flightId, String seatLabel, String promoCode, Integer createdByUserId) {
+        return TransactionManager.inTransaction(() -> {
+            Flight flight = flightDAO.findById(flightId)
+                    .orElseThrow(() -> new IllegalArgumentException("Flight not found"));
+            if (flight.getStatus() != Flight.Status.SCHEDULED) {
+                throw new IllegalStateException("This flight is no longer available for booking");
+            }
+            Aircraft aircraft = aircraftDAO.findById(flight.getAircraftId())
+                    .orElseThrow(() -> new IllegalStateException("Aircraft not found for this flight"));
+            Seat seat = SeatAvailability.findByLabel(aircraft, seatLabel)
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown seat: " + seatLabel));
+            if (reservationDAO.findTakenSeatLabels(flightId).contains(seatLabel)) {
+                throw new IllegalStateException("Seat " + seatLabel + " was just taken — please pick another seat");
+            }
+
+            Promotion promotion = promotionController.resolveCode(promoCode).orElse(null);
+            PriceQuote freshQuote = promotionController.pricingFor(promotion).price(flight, seat);
+            String code = ConfirmationCodeGenerator.generate();
+            Reservation reservation = reservationDAO.insert(code, customerId, flightId, seatLabel, seat.getSeatClass(),
+                    promotion == null ? null : promotion.getId(), freshQuote.getTotal(), createdByUserId);
+
+            if (freshQuote.getTotal() <= 0.0) {
+                reservation.confirm();
+                reservationDAO.updateStatus(reservation.getId(), reservation.getStatus());
+            } else {
+                reservationDAO.updateHoldDeadline(reservation.getId(), LocalDateTime.now().plusMinutes(HOLD_MINUTES));
+            }
+            return reservationDAO.findById(reservation.getId()).orElseThrow();
+        });
     }
 
-    public Reservation modifyReservation(int reservationId, int newFlightId, int newSeats) {
-        Reservation reservation = requireReservation(reservationId);
-        Optional<Payment> payment = paymentDAO.findByReservationId(reservationId);
-        if (payment.isPresent() && !"UNPAID".equals(payment.get().getStatus())) {
-            throw new IllegalStateException("Reservation can no longer be modified once it has been paid");
-        }
-        Flight oldFlight = flightDAO.findById(reservation.getFlightId())
-                .orElseThrow(() -> new IllegalStateException("Original flight no longer exists"));
+    /** Called when the user closes the payment dialog without paying. Safe no-op if the reservation already moved on. */
+    public void abandon(int reservationId) {
+        TransactionManager.inTransaction(() -> {
+            Reservation reservation = requireReservation(reservationId);
+            if ("PENDING_PAYMENT".equals(reservation.getStatus())) {
+                reservation.expire();
+                reservationDAO.updateStatus(reservationId, reservation.getStatus());
+            }
+        });
+    }
+
+    public ModificationQuote quoteModification(Reservation reservation, int newFlightId, String newSeatLabel) {
         Flight newFlight = flightDAO.findById(newFlightId)
                 .orElseThrow(() -> new IllegalArgumentException("Flight not found"));
-        if (newFlightId != oldFlight.getId() && !newFlight.hasAvailability(newSeats)) {
-            throw new IllegalStateException("Not enough available seats on the selected flight");
-        } else if (newFlightId == oldFlight.getId()
-                && newSeats > oldFlight.getAvailableSeats() + reservation.getSeatsBooked()) {
-            throw new IllegalStateException("Not enough available seats on the selected flight");
-        }
-
-        flightDAO.updateAvailableSeats(oldFlight.getId(), oldFlight.getAvailableSeats() + reservation.getSeatsBooked());
-        Flight refreshedNewFlight = flightDAO.findById(newFlightId).orElseThrow();
-        flightDAO.updateAvailableSeats(newFlightId, refreshedNewFlight.getAvailableSeats() - newSeats);
-
-        double newTotalPrice = refreshedNewFlight.getPrice() * newSeats;
-        reservationDAO.updateSeatsAndFlight(reservationId, newFlightId, newSeats, newTotalPrice);
-        return requireReservation(reservationId);
+        Aircraft aircraft = aircraftDAO.findById(newFlight.getAircraftId())
+                .orElseThrow(() -> new IllegalStateException("Aircraft not found for this flight"));
+        Seat seat = SeatAvailability.findByLabel(aircraft, newSeatLabel)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown seat: " + newSeatLabel));
+        Promotion originalPromotion = reservation.getPromotionId() == null
+                ? null : promotionController.findById(reservation.getPromotionId()).orElse(null);
+        PriceQuote newQuote = promotionController.pricingFor(originalPromotion).price(newFlight, seat);
+        double fareDifference = Math.round((newQuote.getTotal() - reservation.getTotalPrice()) * 100.0) / 100.0;
+        return new ModificationQuote(newQuote, fareDifference);
     }
 
-    public String generateConfirmationSummary(Reservation reservation) {
-        Flight flight = flightDAO.findById(reservation.getFlightId()).orElse(null);
-        StringBuilder sb = new StringBuilder();
-        sb.append("Confirmation code: ").append(reservation.getConfirmationCode()).append('\n');
-        if (flight != null) {
-            sb.append(flight.getAirline()).append(' ').append(flight.getFlightNumber())
-                    .append(": ").append(flight.getOrigin()).append(" -> ").append(flight.getDestination()).append('\n')
-                    .append("Departure: ").append(flight.getDepartureDateTime()).append('\n');
+    /**
+     * Applies a previously-quoted modification. Any owed fare difference must
+     * already have been charged by the caller (via PaymentController.chargeDifference,
+     * through a PaymentDialog) before calling this — a decline there means this
+     * is never called, so the reservation is left untouched. A refund, needing
+     * no card details, is handled here directly.
+     */
+    public Reservation applyModification(int reservationId, int newFlightId, String newSeatLabel) {
+        return TransactionManager.inTransaction(() -> {
+            Reservation reservation = requireReservation(reservationId);
+            if (!"CONFIRMED".equals(reservation.getStatus())) {
+                throw new IllegalStateException("Only a confirmed reservation can be modified");
+            }
+            Flight oldFlight = flightDAO.findById(reservation.getFlightId())
+                    .orElseThrow(() -> new IllegalStateException("Original flight no longer exists"));
+            Flight newFlight = flightDAO.findById(newFlightId)
+                    .orElseThrow(() -> new IllegalArgumentException("Flight not found"));
+            if (!oldFlight.getOrigin().equals(newFlight.getOrigin()) || !oldFlight.getDestination().equals(newFlight.getDestination())) {
+                throw new IllegalArgumentException("You can only modify to another flight on the same route");
+            }
+
+            boolean sameFlight = newFlightId == oldFlight.getId();
+            boolean keepingOwnSeat = sameFlight && newSeatLabel.equalsIgnoreCase(reservation.getSeatLabel());
+            if (!keepingOwnSeat && reservationDAO.findTakenSeatLabels(newFlightId).contains(newSeatLabel)) {
+                throw new IllegalStateException("Seat " + newSeatLabel + " was just taken — please pick another seat");
+            }
+
+            ModificationQuote modQuote = quoteModification(reservation, newFlightId, newSeatLabel);
+            if (modQuote.getFareDifference() < 0) {
+                paymentController.refund(reservationId, -modQuote.getFareDifference());
+            }
+
+            Aircraft newAircraft = aircraftDAO.findById(newFlight.getAircraftId()).orElseThrow();
+            Seat seat = SeatAvailability.findByLabel(newAircraft, newSeatLabel).orElseThrow();
+            reservationDAO.updateSeatAndFlight(reservationId, newFlightId, newSeatLabel, seat.getSeatClass(), modQuote.getNewQuote().getTotal());
+            return reservationDAO.findById(reservationId).orElseThrow();
+        });
+    }
+
+    public double previewCancellation(Reservation reservation) {
+        requireCancellable(reservation);
+        Flight flight = flightDAO.findById(reservation.getFlightId()).orElseThrow();
+        double paid = paymentController.totalRefundableBalance(reservation.getId());
+        return new StandardRefundPolicy().refundableAmount(flight, paid, LocalDateTime.now());
+    }
+
+    public double cancelReservation(int reservationId) {
+        return TransactionManager.inTransaction(() -> {
+            Reservation reservation = requireReservation(reservationId);
+            requireCancellable(reservation);
+            double refundAmount = previewCancellation(reservation);
+            double actuallyRefunded = refundAmount > 0 ? paymentController.refund(reservationId, refundAmount) : 0.0;
+            reservation.cancel();
+            reservationDAO.updateStatus(reservationId, reservation.getStatus());
+            return actuallyRefunded;
+        });
+    }
+
+    private void requireCancellable(Reservation reservation) {
+        if (!"CONFIRMED".equals(reservation.getStatus())) {
+            throw new IllegalStateException("Only a confirmed reservation can be cancelled this way");
         }
-        sb.append("Seats: ").append(reservation.getSeatsBooked()).append('\n');
-        sb.append("Total: $").append(String.format("%.2f", reservation.getTotalPrice())).append('\n');
-        sb.append("Status: ").append(reservation.getStatus());
-        return sb.toString();
+        Flight flight = flightDAO.findById(reservation.getFlightId())
+                .orElseThrow(() -> new IllegalStateException("Flight no longer exists"));
+        if (flight.getStatus() == Flight.Status.DEPARTED || !flight.getDepartureDateTime().isAfter(LocalDateTime.now())) {
+            throw new IllegalStateException("This flight has already departed and can no longer be cancelled");
+        }
     }
 
     public List<Reservation> findByCustomer(int customerId) {
@@ -103,6 +192,26 @@ public class BookingController {
 
     public List<Reservation> findAll() {
         return reservationDAO.findAll();
+    }
+
+    public Reservation findByIdOrThrow(int reservationId) {
+        return requireReservation(reservationId);
+    }
+
+    public String generateConfirmationSummary(Reservation reservation, String passengerName) {
+        Flight flight = flightDAO.findById(reservation.getFlightId()).orElse(null);
+        StringBuilder sb = new StringBuilder();
+        sb.append("Confirmation code: ").append(reservation.getConfirmationCode()).append('\n');
+        sb.append("Passenger: ").append(passengerName).append('\n');
+        sb.append("Status: ").append(reservation.getStatus()).append('\n');
+        if (flight != null) {
+            sb.append(flight.getAirline()).append(' ').append(flight.getFlightNumber())
+                    .append(": ").append(flight.getOrigin()).append(" -> ").append(flight.getDestination()).append('\n')
+                    .append("Departure: ").append(flight.getDepartureDateTime().format(DateTimeUtil.DISPLAY_FORMAT)).append('\n');
+        }
+        sb.append("Seat: ").append(reservation.getSeatLabel()).append(" (").append(reservation.getSeatClass()).append(")\n");
+        sb.append("Total: $").append(String.format("%.2f", reservation.getTotalPrice()));
+        return sb.toString();
     }
 
     private Reservation requireReservation(int reservationId) {

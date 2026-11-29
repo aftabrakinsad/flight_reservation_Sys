@@ -14,5 +14,10 @@ public class CancelledState implements ReservationState {
     }
 
     @Override
+    public void expire(Reservation reservation) {
+        throw new IllegalStateException("A cancelled reservation cannot expire");
+    }
+
+    @Override
     public String getName() { return "CANCELLED"; }
 }

@@ -19,8 +19,7 @@ public interface FlightDAO {
     List<String> distinctAirlines();
     Flight insert(String flightNumber, String airline, String origin, String destination,
                   java.time.LocalDateTime departure, java.time.LocalDateTime arrival,
-                  Integer aircraftId, int totalSeats, double price);
+                  int aircraftId, double price);
     void update(Flight flight);
-    void updateAvailableSeats(int flightId, int newAvailableSeats);
     void delete(int id);
 }

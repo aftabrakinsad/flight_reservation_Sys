@@ -16,11 +16,19 @@ import java.util.List;
 import java.util.Optional;
 
 public class SQLiteFlightDAO implements FlightDAO {
+    private static final String SELECT_WITH_AVAILABILITY =
+            "SELECT f.*, (a.rows * a.seats_per_row) AS capacity, " +
+            "       (a.rows * a.seats_per_row) - (" +
+            "           SELECT COUNT(*) FROM reservations r " +
+            "           WHERE r.flight_id = f.id AND r.status IN ('PENDING_PAYMENT','CONFIRMED')" +
+            "       ) AS seats_available " +
+            "FROM flights f JOIN aircraft a ON f.aircraft_id = a.id";
+
     private Connection conn() { return DatabaseManager.getInstance().getConnection(); }
 
     @Override
     public List<Flight> findAll() {
-        String sql = "SELECT * FROM flights ORDER BY departure_datetime";
+        String sql = SELECT_WITH_AVAILABILITY + " ORDER BY f.departure_datetime";
         List<Flight> result = new ArrayList<>();
         try (PreparedStatement ps = conn().prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
             while (rs.next()) result.add(map(rs));
@@ -32,7 +40,7 @@ public class SQLiteFlightDAO implements FlightDAO {
 
     @Override
     public Optional<Flight> findById(int id) {
-        String sql = "SELECT * FROM flights WHERE id = ?";
+        String sql = SELECT_WITH_AVAILABILITY + " WHERE f.id = ?";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setInt(1, id);
             try (ResultSet rs = ps.executeQuery()) {
@@ -48,10 +56,10 @@ public class SQLiteFlightDAO implements FlightDAO {
         // Joined against airports so origin/destination can be matched by either
         // IATA code ("YYC") or city name ("Calgary") — whatever the user typed.
         StringBuilder sql = new StringBuilder(
-                "SELECT f.* FROM flights f " +
-                "JOIN airports ao ON f.origin = ao.code " +
-                "JOIN airports ad ON f.destination = ad.code " +
-                "WHERE f.status = 'SCHEDULED'");
+                SELECT_WITH_AVAILABILITY +
+                " JOIN airports ao ON f.origin = ao.code " +
+                " JOIN airports ad ON f.destination = ad.code " +
+                " WHERE f.status = 'SCHEDULED'");
         List<Object> params = new ArrayList<>();
         if (origin != null && !origin.isBlank()) {
             sql.append(" AND (ao.code LIKE ? OR ao.city LIKE ?)");
@@ -100,11 +108,10 @@ public class SQLiteFlightDAO implements FlightDAO {
 
     @Override
     public Flight insert(String flightNumber, String airline, String origin, String destination,
-                          LocalDateTime departure, LocalDateTime arrival, Integer aircraftId,
-                          int totalSeats, double price) {
+                          LocalDateTime departure, LocalDateTime arrival, int aircraftId, double price) {
         String sql = "INSERT INTO flights (flight_number, airline, origin, destination, departure_datetime, " +
-                "arrival_datetime, aircraft_id, total_seats, available_seats, price, status) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED')";
+                "arrival_datetime, aircraft_id, price, status) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED')";
         try (PreparedStatement ps = conn().prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, flightNumber);
             ps.setString(2, airline);
@@ -112,16 +119,13 @@ public class SQLiteFlightDAO implements FlightDAO {
             ps.setString(4, destination);
             ps.setString(5, DateTimeUtil.toDb(departure));
             ps.setString(6, DateTimeUtil.toDb(arrival));
-            if (aircraftId != null) ps.setInt(7, aircraftId); else ps.setNull(7, java.sql.Types.INTEGER);
-            ps.setInt(8, totalSeats);
-            ps.setInt(9, totalSeats);
-            ps.setDouble(10, price);
+            ps.setInt(7, aircraftId);
+            ps.setDouble(8, price);
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
                 int id = keys.getInt(1);
-                return new Flight(id, flightNumber, airline, origin, destination, departure, arrival,
-                        aircraftId, totalSeats, totalSeats, price, Flight.Status.SCHEDULED);
+                return findById(id).orElseThrow();
             }
         } catch (SQLException e) {
             throw new RuntimeException("Failed to insert flight", e);
@@ -131,8 +135,7 @@ public class SQLiteFlightDAO implements FlightDAO {
     @Override
     public void update(Flight flight) {
         String sql = "UPDATE flights SET flight_number=?, airline=?, origin=?, destination=?, " +
-                "departure_datetime=?, arrival_datetime=?, aircraft_id=?, total_seats=?, available_seats=?, " +
-                "price=?, status=? WHERE id=?";
+                "departure_datetime=?, arrival_datetime=?, aircraft_id=?, price=?, status=? WHERE id=?";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setString(1, flight.getFlightNumber());
             ps.setString(2, flight.getAirline());
@@ -140,27 +143,13 @@ public class SQLiteFlightDAO implements FlightDAO {
             ps.setString(4, flight.getDestination());
             ps.setString(5, DateTimeUtil.toDb(flight.getDepartureDateTime()));
             ps.setString(6, DateTimeUtil.toDb(flight.getArrivalDateTime()));
-            if (flight.getAircraftId() != null) ps.setInt(7, flight.getAircraftId()); else ps.setNull(7, java.sql.Types.INTEGER);
-            ps.setInt(8, flight.getTotalSeats());
-            ps.setInt(9, flight.getAvailableSeats());
-            ps.setDouble(10, flight.getPrice());
-            ps.setString(11, flight.getStatus().name());
-            ps.setInt(12, flight.getId());
+            ps.setInt(7, flight.getAircraftId());
+            ps.setDouble(8, flight.getPrice());
+            ps.setString(9, flight.getStatus().name());
+            ps.setInt(10, flight.getId());
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new RuntimeException("Failed to update flight", e);
-        }
-    }
-
-    @Override
-    public void updateAvailableSeats(int flightId, int newAvailableSeats) {
-        String sql = "UPDATE flights SET available_seats = ? WHERE id = ?";
-        try (PreparedStatement ps = conn().prepareStatement(sql)) {
-            ps.setInt(1, newAvailableSeats);
-            ps.setInt(2, flightId);
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            throw new RuntimeException("Failed to update available seats", e);
         }
     }
 
@@ -176,7 +165,6 @@ public class SQLiteFlightDAO implements FlightDAO {
     }
 
     private Flight map(ResultSet rs) throws SQLException {
-        Integer aircraftId = rs.getObject("aircraft_id") != null ? rs.getInt("aircraft_id") : null;
         return new Flight(
                 rs.getInt("id"),
                 rs.getString("flight_number"),
@@ -185,11 +173,10 @@ public class SQLiteFlightDAO implements FlightDAO {
                 rs.getString("destination"),
                 DateTimeUtil.fromDb(rs.getString("departure_datetime")),
                 DateTimeUtil.fromDb(rs.getString("arrival_datetime")),
-                aircraftId,
-                rs.getInt("total_seats"),
-                rs.getInt("available_seats"),
+                rs.getInt("aircraft_id"),
                 rs.getDouble("price"),
-                Flight.Status.valueOf(rs.getString("status"))
+                Flight.Status.valueOf(rs.getString("status")),
+                rs.getInt("seats_available")
         );
     }
 }

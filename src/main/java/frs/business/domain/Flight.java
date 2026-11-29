@@ -12,15 +12,15 @@ public class Flight {
     private String destination;
     private LocalDateTime departureDateTime;
     private LocalDateTime arrivalDateTime;
-    private Integer aircraftId;
-    private int totalSeats;
-    private int availableSeats;
+    private int aircraftId;
     private double price;
     private Status status;
+    /** Populated by the DAO query (derived from the aircraft layout minus active reservations); never persisted. */
+    private int seatsAvailable;
 
     public Flight(int id, String flightNumber, String airline, String origin, String destination,
-                  LocalDateTime departureDateTime, LocalDateTime arrivalDateTime, Integer aircraftId,
-                  int totalSeats, int availableSeats, double price, Status status) {
+                  LocalDateTime departureDateTime, LocalDateTime arrivalDateTime, int aircraftId,
+                  double price, Status status, int seatsAvailable) {
         this.id = id;
         this.flightNumber = flightNumber;
         this.airline = airline;
@@ -29,14 +29,13 @@ public class Flight {
         this.departureDateTime = departureDateTime;
         this.arrivalDateTime = arrivalDateTime;
         this.aircraftId = aircraftId;
-        this.totalSeats = totalSeats;
-        this.availableSeats = availableSeats;
         this.price = price;
         this.status = status;
+        this.seatsAvailable = seatsAvailable;
     }
 
-    public boolean hasAvailability(int seats) {
-        return status == Status.SCHEDULED && availableSeats >= seats;
+    public boolean hasAnySeatsAvailable() {
+        return status == Status.SCHEDULED && seatsAvailable > 0;
     }
 
     public int getId() { return id; }
@@ -46,12 +45,10 @@ public class Flight {
     public String getDestination() { return destination; }
     public LocalDateTime getDepartureDateTime() { return departureDateTime; }
     public LocalDateTime getArrivalDateTime() { return arrivalDateTime; }
-    public Integer getAircraftId() { return aircraftId; }
-    public int getTotalSeats() { return totalSeats; }
-    public int getAvailableSeats() { return availableSeats; }
+    public int getAircraftId() { return aircraftId; }
     public double getPrice() { return price; }
     public Status getStatus() { return status; }
+    public int getSeatsAvailable() { return seatsAvailable; }
 
-    public void setAvailableSeats(int availableSeats) { this.availableSeats = availableSeats; }
     public void setStatus(Status status) { this.status = status; }
 }

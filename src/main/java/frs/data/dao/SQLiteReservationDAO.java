@@ -1,6 +1,7 @@
 package frs.data.dao;
 
 import frs.business.domain.Reservation;
+import frs.business.domain.SeatClass;
 import frs.business.state.ReservationState;
 import frs.data.db.DatabaseManager;
 import frs.util.DateTimeUtil;
@@ -11,6 +12,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -59,23 +61,43 @@ public class SQLiteReservationDAO implements ReservationDAO {
     }
 
     @Override
-    public Reservation insert(String confirmationCode, int customerId, int flightId, int seatsBooked,
-                               double totalPrice, Integer createdByUserId) {
-        String sql = "INSERT INTO reservations (confirmation_code, customer_id, flight_id, seats_booked, " +
-                "total_price, status, created_by_user_id) VALUES (?, ?, ?, ?, ?, 'PENDING', ?)";
+    public List<String> findTakenSeatLabels(int flightId) {
+        String sql = "SELECT seat_label FROM reservations WHERE flight_id = ? AND status IN ('PENDING_PAYMENT','CONFIRMED')";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setInt(1, flightId);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<String> result = new ArrayList<>();
+                while (rs.next()) result.add(rs.getString("seat_label"));
+                return result;
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to find taken seats", e);
+        }
+    }
+
+    @Override
+    public Reservation insert(String confirmationCode, int customerId, int flightId, String seatLabel,
+                               SeatClass seatClass, Integer promotionId, double totalPrice, Integer createdByUserId) {
+        String sql = "INSERT INTO reservations (confirmation_code, customer_id, flight_id, seat_label, seat_class, " +
+                "promotion_id, total_price, status, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING_PAYMENT', ?)";
         try (PreparedStatement ps = conn().prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, confirmationCode);
             ps.setInt(2, customerId);
             ps.setInt(3, flightId);
-            ps.setInt(4, seatsBooked);
-            ps.setDouble(5, totalPrice);
-            if (createdByUserId != null) ps.setInt(6, createdByUserId); else ps.setNull(6, Types.INTEGER);
+            ps.setString(4, seatLabel);
+            ps.setString(5, seatClass.name());
+            if (promotionId != null) ps.setInt(6, promotionId); else ps.setNull(6, Types.INTEGER);
+            ps.setDouble(7, totalPrice);
+            if (createdByUserId != null) ps.setInt(8, createdByUserId); else ps.setNull(8, Types.INTEGER);
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
                 return findById(keys.getInt(1)).orElseThrow();
             }
         } catch (SQLException e) {
+            if (e.getMessage() != null && e.getMessage().contains("UNIQUE constraint failed")) {
+                throw new IllegalStateException("Seat " + seatLabel + " was just taken — please pick another seat");
+            }
             throw new RuntimeException("Failed to insert reservation", e);
         }
     }
@@ -93,29 +115,62 @@ public class SQLiteReservationDAO implements ReservationDAO {
     }
 
     @Override
-    public void updateSeatsAndFlight(int reservationId, int flightId, int seatsBooked, double totalPrice) {
-        String sql = "UPDATE reservations SET flight_id = ?, seats_booked = ?, total_price = ? WHERE id = ?";
+    public void updateHoldDeadline(int reservationId, LocalDateTime holdDeadline) {
+        String sql = "UPDATE reservations SET hold_deadline = ? WHERE id = ?";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
-            ps.setInt(1, flightId);
-            ps.setInt(2, seatsBooked);
-            ps.setDouble(3, totalPrice);
-            ps.setInt(4, reservationId);
+            ps.setString(1, DateTimeUtil.toDb(holdDeadline));
+            ps.setInt(2, reservationId);
             ps.executeUpdate();
         } catch (SQLException e) {
+            throw new RuntimeException("Failed to update hold deadline", e);
+        }
+    }
+
+    @Override
+    public void updateSeatAndFlight(int reservationId, int flightId, String seatLabel, SeatClass seatClass, double totalPrice) {
+        String sql = "UPDATE reservations SET flight_id = ?, seat_label = ?, seat_class = ?, total_price = ? WHERE id = ?";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setInt(1, flightId);
+            ps.setString(2, seatLabel);
+            ps.setString(3, seatClass.name());
+            ps.setDouble(4, totalPrice);
+            ps.setInt(5, reservationId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            if (e.getMessage() != null && e.getMessage().contains("UNIQUE constraint failed")) {
+                throw new IllegalStateException("Seat " + seatLabel + " was just taken — please pick another seat");
+            }
             throw new RuntimeException("Failed to update reservation", e);
+        }
+    }
+
+    @Override
+    public void expireHolds(LocalDateTime now) {
+        String sql = "UPDATE reservations SET status = 'EXPIRED', hold_deadline = NULL " +
+                "WHERE status = 'PENDING_PAYMENT' AND hold_deadline < ?";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setString(1, DateTimeUtil.toDb(now));
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to expire stale holds", e);
         }
     }
 
     private Reservation map(ResultSet rs) throws SQLException {
         Integer createdBy = rs.getObject("created_by_user_id") != null ? rs.getInt("created_by_user_id") : null;
+        Integer promotionId = rs.getObject("promotion_id") != null ? rs.getInt("promotion_id") : null;
+        String holdDeadlineStr = rs.getString("hold_deadline");
         return new Reservation(
                 rs.getInt("id"),
                 rs.getString("confirmation_code"),
                 rs.getInt("customer_id"),
                 rs.getInt("flight_id"),
-                rs.getInt("seats_booked"),
+                rs.getString("seat_label"),
+                SeatClass.valueOf(rs.getString("seat_class")),
+                promotionId,
                 rs.getDouble("total_price"),
                 ReservationState.fromName(rs.getString("status")),
+                holdDeadlineStr == null ? null : DateTimeUtil.fromDb(holdDeadlineStr),
                 DateTimeUtil.fromDb(rs.getString("booking_date")),
                 createdBy
         );
