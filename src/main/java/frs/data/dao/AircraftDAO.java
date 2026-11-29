@@ -9,4 +9,6 @@ public interface AircraftDAO {
     List<Aircraft> findAll();
     Optional<Aircraft> findById(int id);
     Aircraft insert(String model, int rows, int seatsPerRow, int firstRows, int businessRows);
+    void update(Aircraft aircraft);
+    void delete(int id);
 }

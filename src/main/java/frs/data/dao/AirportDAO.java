@@ -9,4 +9,6 @@ public interface AirportDAO {
     List<Airport> findAll();
     Optional<Airport> findByCode(String code);
     Airport insert(String code, String city);
+    void update(Airport airport);
+    void delete(String code);
 }

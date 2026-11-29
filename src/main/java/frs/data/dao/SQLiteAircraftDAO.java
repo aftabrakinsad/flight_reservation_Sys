@@ -59,6 +59,33 @@ public class SQLiteAircraftDAO implements AircraftDAO {
         }
     }
 
+    @Override
+    public void update(Aircraft aircraft) {
+        String sql = "UPDATE aircraft SET model=?, rows=?, seats_per_row=?, first_rows=?, business_rows=? WHERE id=?";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setString(1, aircraft.getModel());
+            ps.setInt(2, aircraft.getRows());
+            ps.setInt(3, aircraft.getSeatsPerRow());
+            ps.setInt(4, aircraft.getFirstRows());
+            ps.setInt(5, aircraft.getBusinessRows());
+            ps.setInt(6, aircraft.getId());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to update aircraft", e);
+        }
+    }
+
+    @Override
+    public void delete(int id) {
+        String sql = "DELETE FROM aircraft WHERE id = ?";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Cannot delete aircraft: it is used by existing flights", e);
+        }
+    }
+
     private Aircraft map(ResultSet rs) throws SQLException {
         return new Aircraft(
                 rs.getInt("id"),

@@ -52,6 +52,29 @@ public class SQLiteAirportDAO implements AirportDAO {
         }
     }
 
+    @Override
+    public void update(Airport airport) {
+        String sql = "UPDATE airports SET city = ? WHERE code = ?";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setString(1, airport.getCity());
+            ps.setString(2, airport.getCode());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to update airport", e);
+        }
+    }
+
+    @Override
+    public void delete(String code) {
+        String sql = "DELETE FROM airports WHERE code = ?";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setString(1, code);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Cannot delete airport: it is used by existing flights", e);
+        }
+    }
+
     private Airport map(ResultSet rs) throws SQLException {
         return new Airport(rs.getString("code"), rs.getString("city"));
     }
