@@ -2,6 +2,7 @@ package frs.business.state;
 
 import frs.business.domain.Reservation;
 
+/** A reservation awaiting payment, holding its seat until the 15-minute hold deadline. */
 public class PendingState implements ReservationState {
     @Override
     public void confirm(Reservation reservation) {
@@ -14,5 +15,10 @@ public class PendingState implements ReservationState {
     }
 
     @Override
-    public String getName() { return "PENDING"; }
+    public void expire(Reservation reservation) {
+        reservation.setState(new ExpiredState());
+    }
+
+    @Override
+    public String getName() { return "PENDING_PAYMENT"; }
 }

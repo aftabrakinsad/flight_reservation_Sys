@@ -1,8 +1,11 @@
 package frs.presentation;
 
 import frs.business.control.AuthController;
+import frs.business.control.BookingController;
 import frs.business.control.CustomerController;
 import frs.business.control.FlightSearchController;
+import frs.business.control.PaymentController;
+import frs.business.control.PromotionController;
 import frs.business.domain.User;
 import frs.presentation.auth.LoginPanel;
 import frs.presentation.common.DashboardPanel;
@@ -26,13 +29,20 @@ public class MainFrame extends JFrame {
     private final JPanel appContainer = new JPanel(new BorderLayout());
     private final AuthController authController;
     private final FlightSearchController flightSearchController;
+    private final BookingController bookingController;
+    private final PaymentController paymentController;
+    private final PromotionController promotionController;
     private final CustomerController customerController;
 
     public MainFrame(AuthController authController, FlightSearchController flightSearchController,
-                      CustomerController customerController) {
+                      BookingController bookingController, PaymentController paymentController,
+                      PromotionController promotionController, CustomerController customerController) {
         super("Flight Reservation System");
         this.authController = authController;
         this.flightSearchController = flightSearchController;
+        this.bookingController = bookingController;
+        this.paymentController = paymentController;
+        this.promotionController = promotionController;
         this.customerController = customerController;
 
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -50,7 +60,8 @@ public class MainFrame extends JFrame {
     private void onLoginSuccess(User user) {
         appContainer.removeAll();
         JPanel dashboard = switch (user.getRole()) {
-            case CUSTOMER -> new CustomerDashboardPanel(user, authController, flightSearchController, customerController, this::onLogout);
+            case CUSTOMER -> new CustomerDashboardPanel(user, authController, flightSearchController,
+                    bookingController, paymentController, promotionController, customerController, this::onLogout);
             case AGENT, ADMIN -> new DashboardPanel(user, authController, this::onLogout);
         };
         appContainer.add(dashboard, BorderLayout.CENTER);

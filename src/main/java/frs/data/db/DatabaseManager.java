@@ -24,6 +24,7 @@ public final class DatabaseManager {
                 st.execute("PRAGMA foreign_keys = ON");
             }
             initSchema();
+            requireCurrentSchema(dbPath);
         } catch (ClassNotFoundException | SQLException | IOException e) {
             throw new RuntimeException("Failed to initialize database", e);
         }
@@ -52,13 +53,36 @@ public final class DatabaseManager {
                 throw new IOException("schema.sql not found on classpath");
             }
             String sql = new String(in.readAllBytes());
-            try (Statement st = connection.createStatement()) {
-                for (String statement : sql.split(";")) {
-                    String trimmed = statement.trim();
-                    if (!trimmed.isEmpty()) {
+            for (String statement : sql.split(";")) {
+                String trimmed = statement.trim();
+                if (!trimmed.isEmpty()) {
+                    try (Statement st = connection.createStatement()) {
                         st.execute(trimmed);
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * {@code CREATE TABLE IF NOT EXISTS} silently keeps an old table shape in
+     * place when the schema changes. This turns that into a clear error
+     * instead of a confusing "no such column" failure the first time a new
+     * query runs, by checking for a column the current schema requires.
+     */
+    private void requireCurrentSchema(Path dbPath) throws SQLException {
+        try (Statement st = connection.createStatement();
+             java.sql.ResultSet rs = st.executeQuery("PRAGMA table_info(aircraft)")) {
+            boolean hasRowsColumn = false;
+            while (rs.next()) {
+                if ("rows".equalsIgnoreCase(rs.getString("name"))) {
+                    hasRowsColumn = true;
+                    break;
+                }
+            }
+            if (!hasRowsColumn) {
+                throw new RuntimeException("Database schema is out of date (missing aircraft.rows). " +
+                        "Delete " + dbPath + " and relaunch to recreate it with the current schema.");
             }
         }
     }

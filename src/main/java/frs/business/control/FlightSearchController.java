@@ -1,7 +1,9 @@
 package frs.business.control;
 
+import frs.business.domain.Aircraft;
 import frs.business.domain.Airport;
 import frs.business.domain.Flight;
+import frs.data.dao.AircraftDAO;
 import frs.data.dao.AirportDAO;
 import frs.data.dao.FlightDAO;
 
@@ -12,10 +14,12 @@ import java.util.Optional;
 public class FlightSearchController {
     private final FlightDAO flightDAO;
     private final AirportDAO airportDAO;
+    private final AircraftDAO aircraftDAO;
 
-    public FlightSearchController(FlightDAO flightDAO, AirportDAO airportDAO) {
+    public FlightSearchController(FlightDAO flightDAO, AirportDAO airportDAO, AircraftDAO aircraftDAO) {
         this.flightDAO = flightDAO;
         this.airportDAO = airportDAO;
+        this.aircraftDAO = aircraftDAO;
     }
 
     public List<Flight> searchFlights(String origin, String destination, LocalDate date, String airline) {
@@ -36,5 +40,9 @@ public class FlightSearchController {
 
     public List<String> listAirlines() {
         return flightDAO.distinctAirlines();
+    }
+
+    public Optional<Aircraft> getAircraft(int aircraftId) {
+        return aircraftDAO.findById(aircraftId);
     }
 }

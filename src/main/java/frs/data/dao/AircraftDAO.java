@@ -8,5 +8,5 @@ import java.util.Optional;
 public interface AircraftDAO {
     List<Aircraft> findAll();
     Optional<Aircraft> findById(int id);
-    Aircraft insert(String model, int capacity);
+    Aircraft insert(String model, int rows, int seatsPerRow, int firstRows, int businessRows);
 }

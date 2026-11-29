@@ -41,15 +41,18 @@ public class SQLiteAircraftDAO implements AircraftDAO {
     }
 
     @Override
-    public Aircraft insert(String model, int capacity) {
-        String sql = "INSERT INTO aircraft (model, capacity) VALUES (?, ?)";
+    public Aircraft insert(String model, int rows, int seatsPerRow, int firstRows, int businessRows) {
+        String sql = "INSERT INTO aircraft (model, rows, seats_per_row, first_rows, business_rows) VALUES (?, ?, ?, ?, ?)";
         try (PreparedStatement ps = conn().prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, model);
-            ps.setInt(2, capacity);
+            ps.setInt(2, rows);
+            ps.setInt(3, seatsPerRow);
+            ps.setInt(4, firstRows);
+            ps.setInt(5, businessRows);
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
-                return new Aircraft(keys.getInt(1), model, capacity);
+                return new Aircraft(keys.getInt(1), model, rows, seatsPerRow, firstRows, businessRows);
             }
         } catch (SQLException e) {
             throw new RuntimeException("Failed to insert aircraft", e);
@@ -57,6 +60,13 @@ public class SQLiteAircraftDAO implements AircraftDAO {
     }
 
     private Aircraft map(ResultSet rs) throws SQLException {
-        return new Aircraft(rs.getInt("id"), rs.getString("model"), rs.getInt("capacity"));
+        return new Aircraft(
+                rs.getInt("id"),
+                rs.getString("model"),
+                rs.getInt("rows"),
+                rs.getInt("seats_per_row"),
+                rs.getInt("first_rows"),
+                rs.getInt("business_rows")
+        );
     }
 }
