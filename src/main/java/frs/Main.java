@@ -2,9 +2,12 @@ package frs;
 
 import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatLightLaf;
+import frs.business.control.AircraftController;
+import frs.business.control.AirportController;
 import frs.business.control.AuthController;
 import frs.business.control.BookingController;
 import frs.business.control.CustomerController;
+import frs.business.control.FlightManagementController;
 import frs.business.control.FlightSearchController;
 import frs.business.control.PaymentController;
 import frs.business.control.PromotionController;
@@ -42,10 +45,14 @@ public class Main {
         BookingController bookingController = new BookingController(new SQLiteReservationDAO(), new SQLiteFlightDAO(),
                 new SQLiteAircraftDAO(), promotionController, paymentController);
         CustomerController customerController = new CustomerController(new SQLiteCustomerDAO());
+        FlightManagementController flightManagementController = new FlightManagementController(new SQLiteFlightDAO());
+        AircraftController aircraftController = new AircraftController(new SQLiteAircraftDAO());
+        AirportController airportController = new AirportController(new SQLiteAirportDAO());
 
         SwingUtilities.invokeLater(() -> {
             MainFrame frame = new MainFrame(authController, flightSearchController, bookingController,
-                    paymentController, promotionController, customerController);
+                    paymentController, promotionController, customerController, flightManagementController,
+                    aircraftController, airportController);
             frame.setVisible(true);
 
             promotionController.checkMonthlyPromotionForNotice().ifPresent(promo -> showPromotionNotice(frame, promo));

@@ -10,6 +10,7 @@ public final class Validation {
 
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
     private static final Pattern PHONE_PATTERN = Pattern.compile("^[0-9+()\\-\\s]{7,20}$");
+    private static final Pattern AIRPORT_CODE_PATTERN = Pattern.compile("^[A-Z]{3}$");
 
     public static boolean isBlank(String value) {
         return value == null || value.isBlank();
@@ -56,5 +57,9 @@ public final class Validation {
 
     public static boolean isValidCvv(String cvv) {
         return cvv != null && cvv.matches("\\d{3,4}");
+    }
+
+    public static boolean isValidAirportCode(String code) {
+        return code != null && AIRPORT_CODE_PATTERN.matcher(code.trim().toUpperCase()).matches();
     }
 }

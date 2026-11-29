@@ -1,14 +1,18 @@
 package frs.presentation;
 
+import frs.business.control.AircraftController;
+import frs.business.control.AirportController;
 import frs.business.control.AuthController;
 import frs.business.control.BookingController;
 import frs.business.control.CustomerController;
+import frs.business.control.FlightManagementController;
 import frs.business.control.FlightSearchController;
 import frs.business.control.PaymentController;
 import frs.business.control.PromotionController;
 import frs.business.domain.User;
+import frs.presentation.admin.AdminDashboard;
+import frs.presentation.agent.AgentDashboard;
 import frs.presentation.auth.LoginPanel;
-import frs.presentation.common.DashboardPanel;
 import frs.presentation.customer.CustomerDashboardPanel;
 
 import javax.swing.*;
@@ -17,8 +21,7 @@ import java.awt.*;
 /**
  * Root window. Holds a CardLayout with exactly two cards: LOGIN and APP.
  * On successful login the APP card's content is rebuilt based on the
- * logged-in user's role (see DashboardPanel for the Agent/Admin placeholder,
- * CustomerDashboardPanel for the Customer role).
+ * logged-in user's role: CustomerDashboardPanel, AgentDashboard or AdminDashboard.
  */
 public class MainFrame extends JFrame {
     private static final String CARD_LOGIN = "LOGIN";
@@ -33,10 +36,15 @@ public class MainFrame extends JFrame {
     private final PaymentController paymentController;
     private final PromotionController promotionController;
     private final CustomerController customerController;
+    private final FlightManagementController flightManagementController;
+    private final AircraftController aircraftController;
+    private final AirportController airportController;
 
     public MainFrame(AuthController authController, FlightSearchController flightSearchController,
                       BookingController bookingController, PaymentController paymentController,
-                      PromotionController promotionController, CustomerController customerController) {
+                      PromotionController promotionController, CustomerController customerController,
+                      FlightManagementController flightManagementController, AircraftController aircraftController,
+                      AirportController airportController) {
         super("Flight Reservation System");
         this.authController = authController;
         this.flightSearchController = flightSearchController;
@@ -44,9 +52,12 @@ public class MainFrame extends JFrame {
         this.paymentController = paymentController;
         this.promotionController = promotionController;
         this.customerController = customerController;
+        this.flightManagementController = flightManagementController;
+        this.aircraftController = aircraftController;
+        this.airportController = airportController;
 
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(800, 600);
+        setSize(900, 650);
         setLocationRelativeTo(null);
 
         LoginPanel loginPanel = new LoginPanel(authController, this::onLoginSuccess);
@@ -62,7 +73,11 @@ public class MainFrame extends JFrame {
         JPanel dashboard = switch (user.getRole()) {
             case CUSTOMER -> new CustomerDashboardPanel(user, authController, flightSearchController,
                     bookingController, paymentController, promotionController, customerController, this::onLogout);
-            case AGENT, ADMIN -> new DashboardPanel(user, authController, this::onLogout);
+            case AGENT -> new AgentDashboard(user, authController, flightSearchController, bookingController,
+                    paymentController, promotionController, customerController, flightManagementController,
+                    airportController, this::onLogout);
+            case ADMIN -> new AdminDashboard(user, authController, flightManagementController, aircraftController,
+                    airportController, this::onLogout);
         };
         appContainer.add(dashboard, BorderLayout.CENTER);
         appContainer.revalidate();

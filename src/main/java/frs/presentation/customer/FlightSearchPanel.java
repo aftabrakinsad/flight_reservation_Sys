@@ -59,16 +59,28 @@ public class FlightSearchPanel extends JPanel {
     private final JSpinner dateSpinner;
     private final JCheckBox anyDateCheckBox = new JCheckBox("Any date", true);
     private final JButton bookButton = new JButton("Book Selected Flight");
+    private final java.util.function.Supplier<String> passengerNameSupplier;
 
     public FlightSearchPanel(FlightSearchController controller, BookingController bookingController,
                               PaymentController paymentController, PromotionController promotionController,
                               int customerId, int bookedByUserId) {
+        this(controller, bookingController, paymentController, promotionController, customerId, bookedByUserId,
+                () -> SessionManager.getInstance().getCurrentCustomer() != null
+                        ? SessionManager.getInstance().getCurrentCustomer().getFullName() : "");
+    }
+
+    /** passengerNameSupplier lets an Agent booking on a customer's behalf supply that customer's name,
+     *  instead of the logged-in session's own (the agent's) customer record, which would be wrong/absent. */
+    public FlightSearchPanel(FlightSearchController controller, BookingController bookingController,
+                              PaymentController paymentController, PromotionController promotionController,
+                              int customerId, int bookedByUserId, java.util.function.Supplier<String> passengerNameSupplier) {
         this.controller = controller;
         this.bookingController = bookingController;
         this.paymentController = paymentController;
         this.promotionController = promotionController;
         this.customerId = customerId;
         this.bookedByUserId = bookedByUserId;
+        this.passengerNameSupplier = passengerNameSupplier;
         setLayout(new BorderLayout());
         setBackground(Color.WHITE);
         setBorder(new EmptyBorder(16, 16, 16, 16));
@@ -286,9 +298,7 @@ public class FlightSearchPanel extends JPanel {
                 reservation = bookingController.findByIdOrThrow(reservation.getId());
             }
 
-            String passengerName = SessionManager.getInstance().getCurrentCustomer() != null
-                    ? SessionManager.getInstance().getCurrentCustomer().getFullName() : "";
-            String summary = bookingController.generateConfirmationSummary(reservation, passengerName);
+            String summary = bookingController.generateConfirmationSummary(reservation, passengerNameSupplier.get());
             new BookingConfirmationDialog(owner, reservation.getConfirmationCode(), summary).setVisible(true);
             runSearch(); // refresh so the updated seat count shows immediately
         } catch (IllegalArgumentException | IllegalStateException ex) {
