@@ -2,7 +2,7 @@
 
 ENSF 614 term project — a standalone, single-user, role-based Flight Reservation System built with Java (Swing) and SQLite.
 
-## Build & run
+## Build & Run
 
 ```
 mvn clean package
