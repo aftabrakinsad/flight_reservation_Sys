@@ -9,6 +9,8 @@ public class PaidState implements PaymentState {
         payment.setRefundedAmount(newRefunded);
         if (newRefunded >= payment.getAmount() - 0.005) {
             payment.setState(new RefundedState());
+        } else {
+            payment.setState(new PartiallyRefundedState());
         }
     }
 

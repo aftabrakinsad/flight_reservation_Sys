@@ -217,6 +217,29 @@ class BookingFlowTest extends TestDatabaseSupport {
     }
 
     @Test
+    void aPartialRefundIsReportedDistinctlyFromFullyPaid() {
+        Flight flight = sb101();
+        Seat seat = freeSeatOn(flight);
+        Reservation reservation = bookingController.createBooking(custId(), flight.getId(), seat.getLabel(), "", custUserId());
+        PaymentDetails approved = new PaymentDetails(PaymentMethod.CREDIT_CARD, "Carol Customer",
+                "4111 1111 1111 1111", 12, LocalDateTime.now().getYear() + 2, "123");
+        paymentController.pay(reservation.getId(), approved);
+
+        double paidAmount = paymentController.totalRefundableBalance(reservation.getId());
+        double halfRefund = Math.round(paidAmount / 2.0 * 100.0) / 100.0;
+        paymentController.refund(reservation.getId(), halfRefund);
+
+        var payments = paymentController.findByReservation(reservation.getId());
+        assertEquals(1, payments.size());
+        assertEquals("PARTIALLY_REFUNDED", payments.get(0).getStatus(),
+                "a partial refund must not still read as PAID");
+        assertTrue(payments.get(0).getRefundedAmount() > 0);
+
+        paymentController.refund(reservation.getId(), paidAmount - halfRefund);
+        assertEquals("REFUNDED", paymentController.findByReservation(reservation.getId()).get(0).getStatus());
+    }
+
+    @Test
     void monthlyPromotionSelectionIsStableAndOnlyItsOwnCodeResolves() {
         Promotion first = promotionController.getCurrentMonthPromotion().orElseThrow();
         Promotion second = promotionController.getCurrentMonthPromotion().orElseThrow();

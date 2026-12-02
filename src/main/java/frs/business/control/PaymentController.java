@@ -93,14 +93,14 @@ public class PaymentController {
         });
     }
 
-    /** Refunds the newest PAID payment(s) first, capping each at its own remaining refundable balance. */
+    /** Refunds the newest PAID/PARTIALLY_REFUNDED payment(s) first, capping each at its own remaining balance. */
     public double refund(int reservationId, double requestedAmount) {
         List<Payment> payments = paymentDAO.findByReservationId(reservationId);
         double remaining = requestedAmount;
         double totalRefunded = 0;
         for (Payment payment : payments) {
             if (remaining <= 0) break;
-            if (!"PAID".equals(payment.getStatus())) continue;
+            if (!"PAID".equals(payment.getStatus()) && !"PARTIALLY_REFUNDED".equals(payment.getStatus())) continue;
             double available = payment.getAmount() - payment.getRefundedAmount();
             double chunk = Math.min(available, remaining);
             if (chunk <= 0) continue;
