@@ -14,6 +14,7 @@ import frs.business.domain.Flight;
 import frs.business.domain.PaymentMethod;
 import frs.business.domain.Reservation;
 import frs.business.domain.Seat;
+import frs.business.domain.SeatClass;
 import frs.business.domain.User;
 import frs.data.dao.SQLiteAircraftDAO;
 import frs.data.dao.SQLiteAirportDAO;
@@ -173,6 +174,45 @@ class BookingFlowTest extends TestDatabaseSupport {
         } else if (quote.getFareDifference() < 0) {
             assertTrue(balanceAfter < balanceBefore);
         }
+    }
+
+    @Test
+    void aFareDifferenceChargeIsRefundedIfTheModificationThenFails() {
+        // Mirrors exactly what ModifyReservationDialog.onApplyChange now does: charge the
+        // fare difference first, then if applyModification fails, refund that same charge.
+        Flight flight = sb101();
+        Aircraft aircraft = flightSearchController.getAircraft(flight.getAircraftId()).orElseThrow();
+        List<String> takenBefore = bookingController.findTakenSeats(flight.getId());
+        // Pick seats of different classes so the fare difference is guaranteed non-zero.
+        Seat economySeat = aircraft.getSeats().stream()
+                .filter(s -> s.getSeatClass() == SeatClass.ECONOMY && !takenBefore.contains(s.getLabel()))
+                .findFirst().orElseThrow();
+        Seat businessSeat = aircraft.getSeats().stream()
+                .filter(s -> s.getSeatClass() == SeatClass.BUSINESS
+                        && !takenBefore.contains(s.getLabel()) && !s.getLabel().equals(economySeat.getLabel()))
+                .findFirst().orElseThrow();
+
+        Reservation reservation = bookingController.createBooking(custId(), flight.getId(), economySeat.getLabel(), "", custUserId());
+        PaymentDetails approved = new PaymentDetails(PaymentMethod.CREDIT_CARD, "Carol Customer",
+                "4111 1111 1111 1111", 12, LocalDateTime.now().getYear() + 2, "123");
+        paymentController.pay(reservation.getId(), approved);
+        double balanceBeforeCharge = paymentController.totalRefundableBalance(reservation.getId());
+
+        ModificationQuote quote = bookingController.quoteModification(reservation, flight.getId(), businessSeat.getLabel());
+        assertTrue(quote.getFareDifference() > 0, "moving economy -> business must cost more");
+
+        // Someone else takes the target seat between quoting and applying.
+        bookingController.createBooking(custId(), flight.getId(), businessSeat.getLabel(), "FREEFLIGHT", custUserId());
+
+        PaymentResult charge = paymentController.chargeDifference(reservation.getId(), quote.getFareDifference(), approved);
+        assertEquals(PaymentResult.Outcome.APPROVED, charge.getOutcome());
+
+        assertThrows(IllegalStateException.class,
+                () -> bookingController.applyModification(reservation.getId(), flight.getId(), businessSeat.getLabel()));
+
+        paymentController.refund(reservation.getId(), quote.getFareDifference());
+        assertEquals(balanceBeforeCharge, paymentController.totalRefundableBalance(reservation.getId()), 0.01,
+                "the fare-difference charge must be fully reversed once the modification fails");
     }
 
     @Test

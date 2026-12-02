@@ -74,7 +74,12 @@ public class PaymentController {
         });
     }
 
-    /** Used only from BookingController.applyModification, which is already inside its own transaction. */
+    /**
+     * Called by the UI before attempting a modification that costs more, not from within
+     * BookingController.applyModification's own transaction -- the two are separate calls, so
+     * if applyModification subsequently fails (e.g. the seat was taken in the meantime), the
+     * caller is responsible for refunding this charge (see ModifyReservationDialog.onApplyChange).
+     */
     public PaymentResult chargeDifference(int reservationId, double amount, PaymentDetails details) {
         List<String> errors = details.validate();
         if (!errors.isEmpty()) {
