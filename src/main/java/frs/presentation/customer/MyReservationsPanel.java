@@ -8,6 +8,7 @@ import frs.business.domain.Airport;
 import frs.business.domain.Flight;
 import frs.business.domain.Payment;
 import frs.business.domain.Reservation;
+import frs.presentation.common.Refreshable;
 import frs.presentation.common.Theme;
 import frs.util.DateTimeUtil;
 
@@ -21,7 +22,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /** Boundary class for viewing booking history and the cancel/modify half of FR 3.2 Booking Management. */
-public class MyReservationsPanel extends JPanel {
+public class MyReservationsPanel extends JPanel implements Refreshable {
     private static final String[] COLUMNS = {
             "Confirmation", "Flight", "Route", "Departure", "Seat", "Total", "Status"
     };
@@ -100,6 +101,7 @@ public class MyReservationsPanel extends JPanel {
         button.setFocusPainted(false);
     }
 
+    @Override
     public void refresh() {
         currentReservations = bookingController.findByCustomer(customerId);
         tableModel.setRowCount(0);
