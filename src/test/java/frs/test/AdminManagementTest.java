@@ -8,12 +8,15 @@ import frs.business.control.FlightManagementController;
 import frs.business.control.PaymentController;
 import frs.business.control.PaymentDetails;
 import frs.business.control.PromotionController;
+import frs.app.SessionManager;
 import frs.business.domain.Aircraft;
 import frs.business.domain.Airport;
+import frs.business.domain.AuthorizationException;
 import frs.business.domain.Customer;
 import frs.business.domain.Flight;
 import frs.business.domain.PaymentMethod;
 import frs.business.domain.Reservation;
+import frs.business.domain.User;
 import frs.data.dao.SQLiteAircraftDAO;
 import frs.data.dao.SQLiteAirportDAO;
 import frs.data.dao.SQLiteCustomerDAO;
@@ -22,6 +25,8 @@ import frs.data.dao.SQLitePaymentDAO;
 import frs.data.dao.SQLitePromotionDAO;
 import frs.data.dao.SQLiteReservationDAO;
 import frs.data.dao.SQLiteUserDAO;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -30,6 +35,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Regression coverage for FR 3.4: Flight/Aircraft/Airport/Customer management. */
 class AdminManagementTest extends TestDatabaseSupport {
+
+    @BeforeAll
+    static void loginAsAdmin() {
+        User admin = new SQLiteUserDAO().findByUsername("admin").orElseThrow();
+        SessionManager.getInstance().login(admin, null);
+    }
+
+    @AfterAll
+    static void logout() {
+        SessionManager.getInstance().logout();
+    }
 
     private final PromotionController promotionController = new PromotionController(new SQLitePromotionDAO());
     private final PaymentController paymentController =
@@ -196,6 +212,25 @@ class AdminManagementTest extends TestDatabaseSupport {
 
         Flight afterSweep = flightController.findAll().stream().filter(f -> f.getId() == flight.getId()).findFirst().orElseThrow();
         assertEquals(Flight.Status.DEPARTED, afterSweep.getStatus());
+    }
+
+    @Test
+    void adminOnlyActionsRejectAnyoneWhoIsNotSignedInAsAdmin() {
+        User customerUser = new SQLiteUserDAO().findByUsername("cust1").orElseThrow();
+        LocalDateTime dep = LocalDateTime.now().plusDays(1);
+        int aircraftId = aircraftController.findAll().get(0).getId();
+        try {
+            SessionManager.getInstance().login(customerUser, null);
+            assertThrows(AuthorizationException.class, () ->
+                    flightController.addFlight("ZZ940", "Zzz Air", "YYC", "YYZ", dep, dep.plusHours(1), aircraftId, 100.0));
+            assertThrows(AuthorizationException.class, () -> aircraftController.addAircraft("Nope Jet", 10, 4, 0, 0));
+            assertThrows(AuthorizationException.class, () -> airportController.addAirport("QQQ", "Nowhere"));
+
+            SessionManager.getInstance().logout();
+            assertThrows(AuthorizationException.class, () -> aircraftController.addAircraft("Nope Jet", 10, 4, 0, 0));
+        } finally {
+            loginAsAdmin();
+        }
     }
 
     @Test

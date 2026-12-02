@@ -3,6 +3,7 @@ package frs.business.control;
 import frs.business.domain.Aircraft;
 import frs.business.domain.Flight;
 import frs.business.domain.Reservation;
+import frs.business.domain.Role;
 import frs.data.dao.AircraftDAO;
 import frs.data.dao.FlightDAO;
 import frs.data.dao.ReservationDAO;
@@ -27,11 +28,13 @@ public class AircraftController {
     }
 
     public Aircraft addAircraft(String model, int rows, int seatsPerRow, int firstRows, int businessRows) {
+        AccessControl.requireRole(Role.ADMIN);
         validate(model, rows, seatsPerRow, firstRows, businessRows);
         return aircraftDAO.insert(model, rows, seatsPerRow, firstRows, businessRows);
     }
 
     public void updateAircraft(Aircraft aircraft) {
+        AccessControl.requireRole(Role.ADMIN);
         validate(aircraft.getModel(), aircraft.getRows(), aircraft.getSeatsPerRow(),
                 aircraft.getFirstRows(), aircraft.getBusinessRows());
         requireNoStrandedBookings(aircraft);
@@ -58,6 +61,7 @@ public class AircraftController {
     }
 
     public void removeAircraft(int aircraftId) {
+        AccessControl.requireRole(Role.ADMIN);
         aircraftDAO.delete(aircraftId);
     }
 

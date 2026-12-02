@@ -3,6 +3,7 @@ package frs.business.control;
 import frs.business.domain.Aircraft;
 import frs.business.domain.Flight;
 import frs.business.domain.Reservation;
+import frs.business.domain.Role;
 import frs.data.dao.AircraftDAO;
 import frs.data.dao.FlightDAO;
 import frs.data.dao.ReservationDAO;
@@ -32,11 +33,13 @@ public class FlightManagementController {
 
     public Flight addFlight(String flightNumber, String airline, String origin, String destination,
                              LocalDateTime departure, LocalDateTime arrival, int aircraftId, double price) {
+        AccessControl.requireRole(Role.ADMIN);
         validate(flightNumber, airline, origin, destination, departure, arrival, price);
         return flightDAO.insert(flightNumber, airline, origin, destination, departure, arrival, aircraftId, price);
     }
 
     public void updateFlight(Flight flight) {
+        AccessControl.requireRole(Role.ADMIN);
         validate(flight.getFlightNumber(), flight.getAirline(), flight.getOrigin(), flight.getDestination(),
                 flight.getDepartureDateTime(), flight.getArrivalDateTime(), flight.getPrice());
         requireNoStrandedBookings(flight);
@@ -84,12 +87,14 @@ public class FlightManagementController {
 
     /** Airline-cancelled: every affected passenger is cancelled and refunded in the same step. */
     public void cancelFlight(Flight flight) {
+        AccessControl.requireRole(Role.ADMIN);
         flight.setStatus(Flight.Status.CANCELLED);
         flightDAO.update(flight);
         bookingController.cancelReservationsForCancelledFlight(flight.getId());
     }
 
     public void removeFlight(int flightId) {
+        AccessControl.requireRole(Role.ADMIN);
         flightDAO.delete(flightId);
     }
 }
