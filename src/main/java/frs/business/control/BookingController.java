@@ -178,6 +178,33 @@ public class BookingController {
         });
     }
 
+    /**
+     * Called when Admin cancels a flight: the airline is at fault, not the passenger, so every
+     * affected reservation is cancelled and refunded in full regardless of the normal 24h tier,
+     * and any reservation still awaiting payment has its hold released immediately.
+     */
+    public List<Reservation> cancelReservationsForCancelledFlight(int flightId) {
+        return TransactionManager.inTransaction(() -> {
+            List<Reservation> affected = reservationDAO.findByFlight(flightId).stream()
+                    .filter(r -> "PENDING_PAYMENT".equals(r.getStatus()) || "CONFIRMED".equals(r.getStatus()))
+                    .toList();
+            for (Reservation reservation : affected) {
+                if ("PENDING_PAYMENT".equals(reservation.getStatus())) {
+                    reservation.expire();
+                    reservationDAO.updateStatus(reservation.getId(), reservation.getStatus());
+                } else {
+                    double paid = paymentController.totalRefundableBalance(reservation.getId());
+                    if (paid > 0) {
+                        paymentController.refund(reservation.getId(), paid);
+                    }
+                    reservation.cancel();
+                    reservationDAO.updateStatus(reservation.getId(), reservation.getStatus());
+                }
+            }
+            return affected;
+        });
+    }
+
     private void requireCancellable(Reservation reservation) {
         if (!"CONFIRMED".equals(reservation.getStatus())) {
             throw new IllegalStateException("Only a confirmed reservation can be cancelled this way");

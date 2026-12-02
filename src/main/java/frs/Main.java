@@ -45,7 +45,8 @@ public class Main {
         BookingController bookingController = new BookingController(new SQLiteReservationDAO(), new SQLiteFlightDAO(),
                 new SQLiteAircraftDAO(), promotionController, paymentController);
         CustomerController customerController = new CustomerController(new SQLiteCustomerDAO());
-        FlightManagementController flightManagementController = new FlightManagementController(new SQLiteFlightDAO());
+        FlightManagementController flightManagementController =
+                new FlightManagementController(new SQLiteFlightDAO(), bookingController);
         AircraftController aircraftController = new AircraftController(new SQLiteAircraftDAO());
         AirportController airportController = new AirportController(new SQLiteAirportDAO());
 

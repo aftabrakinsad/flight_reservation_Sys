@@ -2,16 +2,26 @@ package frs.test;
 
 import frs.business.control.AircraftController;
 import frs.business.control.AirportController;
+import frs.business.control.BookingController;
 import frs.business.control.CustomerController;
 import frs.business.control.FlightManagementController;
+import frs.business.control.PaymentController;
+import frs.business.control.PaymentDetails;
+import frs.business.control.PromotionController;
 import frs.business.domain.Aircraft;
 import frs.business.domain.Airport;
 import frs.business.domain.Customer;
 import frs.business.domain.Flight;
+import frs.business.domain.PaymentMethod;
+import frs.business.domain.Reservation;
 import frs.data.dao.SQLiteAircraftDAO;
 import frs.data.dao.SQLiteAirportDAO;
 import frs.data.dao.SQLiteCustomerDAO;
 import frs.data.dao.SQLiteFlightDAO;
+import frs.data.dao.SQLitePaymentDAO;
+import frs.data.dao.SQLitePromotionDAO;
+import frs.data.dao.SQLiteReservationDAO;
+import frs.data.dao.SQLiteUserDAO;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -21,7 +31,13 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Regression coverage for FR 3.4: Flight/Aircraft/Airport/Customer management. */
 class AdminManagementTest extends TestDatabaseSupport {
 
-    private final FlightManagementController flightController = new FlightManagementController(new SQLiteFlightDAO());
+    private final PromotionController promotionController = new PromotionController(new SQLitePromotionDAO());
+    private final PaymentController paymentController =
+            new PaymentController(new SQLitePaymentDAO(), new SQLiteReservationDAO(), new SQLiteFlightDAO());
+    private final BookingController bookingController = new BookingController(new SQLiteReservationDAO(),
+            new SQLiteFlightDAO(), new SQLiteAircraftDAO(), promotionController, paymentController);
+    private final FlightManagementController flightController =
+            new FlightManagementController(new SQLiteFlightDAO(), bookingController);
     private final AircraftController aircraftController = new AircraftController(new SQLiteAircraftDAO());
     private final AirportController airportController = new AirportController(new SQLiteAirportDAO());
     private final CustomerController customerController = new CustomerController(new SQLiteCustomerDAO());
@@ -83,6 +99,31 @@ class AdminManagementTest extends TestDatabaseSupport {
 
         flightController.removeFlight(added.getId());
         assertTrue(flightController.findAll().stream().noneMatch(f -> f.getId() == added.getId()));
+    }
+
+    @Test
+    void cancellingAFlightCancelsAndRefundsItsBookings() {
+        Aircraft aircraft = aircraftController.findAll().get(0);
+        LocalDateTime dep = LocalDateTime.now().plusDays(5);
+        Flight flight = flightController.addFlight("ZZ900", "Zzz Air", "YYC", "YYZ", dep, dep.plusHours(3), aircraft.getId(), 100.00);
+
+        int userId = new SQLiteUserDAO().findByUsername("cust1").orElseThrow().getId();
+        int customerId = new SQLiteCustomerDAO().findByUserId(userId).orElseThrow().getId();
+
+        Reservation confirmed = bookingController.createBooking(customerId, flight.getId(), "1A", "", userId);
+        PaymentDetails approved = new PaymentDetails(PaymentMethod.CREDIT_CARD, "Carol Customer",
+                "4111 1111 1111 1111", 12, dep.getYear() + 2, "123");
+        paymentController.pay(confirmed.getId(), approved);
+
+        Reservation pending = bookingController.createBooking(customerId, flight.getId(), "1B", "", userId);
+        assertEquals("PENDING_PAYMENT", pending.getStatus());
+
+        flightController.cancelFlight(flightController.findAll().stream()
+                .filter(f -> f.getId() == flight.getId()).findFirst().orElseThrow());
+
+        assertEquals("CANCELLED", bookingController.findByIdOrThrow(confirmed.getId()).getStatus());
+        assertEquals(0.0, paymentController.totalRefundableBalance(confirmed.getId()));
+        assertEquals("EXPIRED", bookingController.findByIdOrThrow(pending.getId()).getStatus());
     }
 
     @Test
