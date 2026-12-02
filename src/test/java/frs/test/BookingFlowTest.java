@@ -1,0 +1,205 @@
+package frs.test;
+
+import frs.business.control.BookingController;
+import frs.business.control.FlightSearchController;
+import frs.business.control.ModificationQuote;
+import frs.business.control.PaymentController;
+import frs.business.control.PaymentDetails;
+import frs.business.control.PaymentResult;
+import frs.business.control.PromoQuote;
+import frs.business.control.PromotionController;
+import frs.business.domain.Aircraft;
+import frs.business.domain.Customer;
+import frs.business.domain.Flight;
+import frs.business.domain.PaymentMethod;
+import frs.business.domain.Reservation;
+import frs.business.domain.Seat;
+import frs.business.domain.User;
+import frs.data.dao.SQLiteAircraftDAO;
+import frs.data.dao.SQLiteAirportDAO;
+import frs.data.dao.SQLiteCustomerDAO;
+import frs.data.dao.SQLiteFlightDAO;
+import frs.data.dao.SQLitePaymentDAO;
+import frs.data.dao.SQLitePromotionDAO;
+import frs.data.dao.SQLiteReservationDAO;
+import frs.data.dao.SQLiteUserDAO;
+import org.junit.jupiter.api.Test;
+
+import java.sql.Statement;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Regression coverage for FR 3.2/3.5/3.7: seat selection, pricing/promos, payment, modify, cancel. */
+class BookingFlowTest extends TestDatabaseSupport {
+
+    private final FlightSearchController flightSearchController =
+            new FlightSearchController(new SQLiteFlightDAO(), new SQLiteAirportDAO(), new SQLiteAircraftDAO());
+    private final PromotionController promotionController = new PromotionController(new SQLitePromotionDAO());
+    private final PaymentController paymentController =
+            new PaymentController(new SQLitePaymentDAO(), new SQLiteReservationDAO(), new SQLiteFlightDAO());
+    private final BookingController bookingController = new BookingController(new SQLiteReservationDAO(),
+            new SQLiteFlightDAO(), new SQLiteAircraftDAO(), promotionController, paymentController);
+
+    private int custUserId() {
+        return new SQLiteUserDAO().findByUsername("cust1").orElseThrow().getId();
+    }
+
+    private int custId() {
+        User user = new SQLiteUserDAO().findByUsername("cust1").orElseThrow();
+        return new SQLiteCustomerDAO().findByUserId(user.getId()).orElseThrow().getId();
+    }
+
+    private Flight sb101() {
+        return flightSearchController.searchFlights("YYC", "YYZ", null, null).stream()
+                .filter(f -> f.getFlightNumber().equals("SB101")).findFirst().orElseThrow();
+    }
+
+    private Seat freeSeatOn(Flight flight) {
+        Aircraft aircraft = flightSearchController.getAircraft(flight.getAircraftId()).orElseThrow();
+        List<String> taken = bookingController.findTakenSeats(flight.getId());
+        return aircraft.getSeats().stream().filter(s -> !taken.contains(s.getLabel())).findFirst().orElseThrow();
+    }
+
+    @Test
+    void zeroTotalPromoAutoConfirmsWithNoPaymentRow() {
+        Flight flight = sb101();
+        Seat seat = freeSeatOn(flight);
+        PromoQuote quote = bookingController.quote(flight, seat, "FREEFLIGHT");
+        assertEquals(100, quote.getAppliedPromotion().getDiscountPercent());
+        assertEquals(0.0, quote.getPriceQuote().getTotal());
+
+        Reservation reservation = bookingController.createBooking(custId(), flight.getId(), seat.getLabel(), "FREEFLIGHT", custUserId());
+        assertEquals("CONFIRMED", reservation.getStatus());
+        assertTrue(paymentController.findByReservation(reservation.getId()).isEmpty());
+        assertTrue(bookingController.findTakenSeats(flight.getId()).contains(seat.getLabel()));
+    }
+
+    @Test
+    void bookingAnAlreadyTakenSeatIsRejected() {
+        Flight flight = sb101();
+        Seat seat = freeSeatOn(flight);
+        bookingController.createBooking(custId(), flight.getId(), seat.getLabel(), "FREEFLIGHT", custUserId());
+        assertThrows(IllegalStateException.class,
+                () -> bookingController.createBooking(custId(), flight.getId(), seat.getLabel(), "", custUserId()));
+    }
+
+    @Test
+    void unrecognizedPromoCodeIsRejectedWithNoDiscount() {
+        Flight flight = sb101();
+        Seat seat = freeSeatOn(flight);
+        PromoQuote quote = bookingController.quote(flight, seat, "NOTREAL");
+        assertTrue(quote.isCodeRejected());
+        assertEquals(0.0, quote.getPriceQuote().getDiscount());
+    }
+
+    @Test
+    void approvedCardConfirmsAPendingReservation() {
+        Flight flight = sb101();
+        Seat seat = freeSeatOn(flight);
+        Reservation reservation = bookingController.createBooking(custId(), flight.getId(), seat.getLabel(), "", custUserId());
+        assertEquals("PENDING_PAYMENT", reservation.getStatus());
+        assertNotNull(reservation.getHoldDeadline());
+
+        PaymentDetails approved = new PaymentDetails(PaymentMethod.CREDIT_CARD, "Carol Customer",
+                "4111 1111 1111 1111", 12, LocalDateTime.now().getYear() + 2, "123");
+        PaymentResult result = paymentController.pay(reservation.getId(), approved);
+        assertEquals(PaymentResult.Outcome.APPROVED, result.getOutcome());
+        assertEquals("CONFIRMED", bookingController.findByIdOrThrow(reservation.getId()).getStatus());
+    }
+
+    @Test
+    void threeDeclinesLockOutAndExpireTheHold() {
+        Flight flight = sb101();
+        Seat seat = freeSeatOn(flight);
+        Reservation reservation = bookingController.createBooking(custId(), flight.getId(), seat.getLabel(), "", custUserId());
+        PaymentDetails declined = new PaymentDetails(PaymentMethod.CREDIT_CARD, "Carol Customer",
+                "4000 0000 0000 0002", 12, LocalDateTime.now().getYear() + 2, "123");
+
+        PaymentResult d1 = paymentController.pay(reservation.getId(), declined);
+        PaymentResult d2 = paymentController.pay(reservation.getId(), declined);
+        PaymentResult d3 = paymentController.pay(reservation.getId(), declined);
+
+        assertEquals(PaymentResult.Outcome.DECLINED_RETRYABLE, d1.getOutcome());
+        assertEquals(2, d1.getRemainingAttempts());
+        assertEquals(PaymentResult.Outcome.DECLINED_RETRYABLE, d2.getOutcome());
+        assertEquals(1, d2.getRemainingAttempts());
+        assertEquals(PaymentResult.Outcome.DECLINED_FINAL, d3.getOutcome());
+        assertFalse(bookingController.findTakenSeats(flight.getId()).contains(seat.getLabel()));
+    }
+
+    @Test
+    void startupSweepExpiresAStaleHold() throws Exception {
+        Flight flight = sb101();
+        Seat seat = freeSeatOn(flight);
+        Reservation reservation = bookingController.createBooking(custId(), flight.getId(), seat.getLabel(), "", custUserId());
+
+        try (Statement st = frs.data.db.DatabaseManager.getInstance().getConnection().createStatement()) {
+            st.execute("UPDATE reservations SET hold_deadline = '2000-01-01 00:00:00' WHERE id = " + reservation.getId());
+        }
+        new SQLiteReservationDAO().expireHolds(LocalDateTime.now());
+
+        assertEquals("EXPIRED", bookingController.findByIdOrThrow(reservation.getId()).getStatus());
+        assertFalse(bookingController.findTakenSeats(flight.getId()).contains(seat.getLabel()));
+    }
+
+    @Test
+    void modifyingAConfirmedReservationChargesOrRefundsTheFareDifference() {
+        Flight flight = sb101();
+        Seat seat = freeSeatOn(flight);
+        Reservation reservation = bookingController.createBooking(custId(), flight.getId(), seat.getLabel(), "", custUserId());
+        PaymentDetails approved = new PaymentDetails(PaymentMethod.CREDIT_CARD, "Carol Customer",
+                "4111 1111 1111 1111", 12, LocalDateTime.now().getYear() + 2, "123");
+        paymentController.pay(reservation.getId(), approved);
+
+        Seat anotherSeat = flightSearchController.getAircraft(flight.getAircraftId()).orElseThrow().getSeats().stream()
+                .filter(s -> !bookingController.findTakenSeats(flight.getId()).contains(s.getLabel())
+                        && !s.getLabel().equals(seat.getLabel()))
+                .findFirst().orElseThrow();
+
+        ModificationQuote quote = bookingController.quoteModification(reservation, flight.getId(), anotherSeat.getLabel());
+        if (quote.getFareDifference() > 0) {
+            PaymentResult charge = paymentController.chargeDifference(reservation.getId(), quote.getFareDifference(), approved);
+            assertEquals(PaymentResult.Outcome.APPROVED, charge.getOutcome());
+        }
+        double balanceBefore = paymentController.totalRefundableBalance(reservation.getId());
+        Reservation modified = bookingController.applyModification(reservation.getId(), flight.getId(), anotherSeat.getLabel());
+        double balanceAfter = paymentController.totalRefundableBalance(reservation.getId());
+
+        assertEquals(anotherSeat.getLabel(), modified.getSeatLabel());
+        if (quote.getFareDifference() > 0) {
+            assertTrue(balanceAfter > balanceBefore);
+        } else if (quote.getFareDifference() < 0) {
+            assertTrue(balanceAfter < balanceBefore);
+        }
+    }
+
+    @Test
+    void cancellingRefundsInFullAtLeast24hOutAndHalfOtherwise() {
+        Aircraft aircraft = new SQLiteAircraftDAO().findAll().get(0);
+        LocalDateTime now = LocalDateTime.now();
+        Flight farFlight = new SQLiteFlightDAO().insert("TST101", "Test Air", "YYC", "YYZ",
+                now.plusDays(10), now.plusDays(10).plusHours(3), aircraft.getId(), 200.00);
+        Flight nearFlight = new SQLiteFlightDAO().insert("TST102", "Test Air", "YYC", "YYZ",
+                now.plusHours(2), now.plusHours(5), aircraft.getId(), 200.00);
+        PaymentDetails approved = new PaymentDetails(PaymentMethod.CREDIT_CARD, "Carol Customer",
+                "4111 1111 1111 1111", 12, now.getYear() + 2, "123");
+
+        Reservation farRes = bookingController.createBooking(custId(), farFlight.getId(), "1A", "", custUserId());
+        paymentController.pay(farRes.getId(), approved);
+        double farRefund = bookingController.previewCancellation(bookingController.findByIdOrThrow(farRes.getId()));
+        assertEquals(paymentController.totalRefundableBalance(farRes.getId()), farRefund, 0.01);
+
+        Reservation nearRes = bookingController.createBooking(custId(), nearFlight.getId(), "1A", "", custUserId());
+        paymentController.pay(nearRes.getId(), approved);
+        double nearPaid = paymentController.totalRefundableBalance(nearRes.getId());
+        double nearRefund = bookingController.previewCancellation(bookingController.findByIdOrThrow(nearRes.getId()));
+        assertEquals(nearPaid * 0.5, nearRefund, 0.01);
+
+        double refunded = bookingController.cancelReservation(farRes.getId());
+        assertTrue(refunded >= 0);
+        assertEquals("CANCELLED", bookingController.findByIdOrThrow(farRes.getId()).getStatus());
+        assertThrows(IllegalStateException.class, () -> bookingController.cancelReservation(farRes.getId()));
+    }
+}
