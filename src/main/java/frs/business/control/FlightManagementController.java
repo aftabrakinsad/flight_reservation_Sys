@@ -2,6 +2,7 @@ package frs.business.control;
 
 import frs.business.domain.Flight;
 import frs.data.dao.FlightDAO;
+import frs.util.Validation;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -22,11 +23,34 @@ public class FlightManagementController {
 
     public Flight addFlight(String flightNumber, String airline, String origin, String destination,
                              LocalDateTime departure, LocalDateTime arrival, int aircraftId, double price) {
+        validate(flightNumber, airline, origin, destination, departure, arrival, price);
         return flightDAO.insert(flightNumber, airline, origin, destination, departure, arrival, aircraftId, price);
     }
 
     public void updateFlight(Flight flight) {
+        validate(flight.getFlightNumber(), flight.getAirline(), flight.getOrigin(), flight.getDestination(),
+                flight.getDepartureDateTime(), flight.getArrivalDateTime(), flight.getPrice());
         flightDAO.update(flight);
+    }
+
+    /** Enforced here, not just in FlightFormDialog, so a caller that bypasses the UI can't skip it. */
+    private void validate(String flightNumber, String airline, String origin, String destination,
+                           LocalDateTime departure, LocalDateTime arrival, double price) {
+        if (Validation.isBlank(flightNumber)) {
+            throw new IllegalArgumentException("Flight number is required.");
+        }
+        if (Validation.isBlank(airline)) {
+            throw new IllegalArgumentException("Airline is required.");
+        }
+        if (origin == null || destination == null || origin.equals(destination)) {
+            throw new IllegalArgumentException("Origin and destination must be different.");
+        }
+        if (departure == null || arrival == null || !arrival.isAfter(departure)) {
+            throw new IllegalArgumentException("Arrival must be after departure.");
+        }
+        if (price <= 0) {
+            throw new IllegalArgumentException("Price must be a positive number.");
+        }
     }
 
     /** Airline-cancelled: every affected passenger is cancelled and refunded in the same step. */

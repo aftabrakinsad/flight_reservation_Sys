@@ -127,6 +127,32 @@ class AdminManagementTest extends TestDatabaseSupport {
     }
 
     @Test
+    void controllersRejectInvalidInputEvenWhenNoDialogIsInvolved() {
+        // These are the exact checks FlightFormDialog/AircraftFormDialog/AirportFormDialog
+        // already made -- the point of this fix is that the controller enforces them too,
+        // for any caller that doesn't go through those dialogs.
+        LocalDateTime dep = LocalDateTime.now().plusDays(1);
+        int aircraftId = aircraftController.findAll().get(0).getId();
+
+        assertThrows(IllegalArgumentException.class, () ->
+                flightController.addFlight("", "Zzz Air", "YYC", "YYZ", dep, dep.plusHours(1), aircraftId, 100.0));
+        assertThrows(IllegalArgumentException.class, () ->
+                flightController.addFlight("ZZ999", "Zzz Air", "YYC", "YYC", dep, dep.plusHours(1), aircraftId, 100.0));
+        assertThrows(IllegalArgumentException.class, () ->
+                flightController.addFlight("ZZ999", "Zzz Air", "YYC", "YYZ", dep, dep.minusHours(1), aircraftId, 100.0));
+        assertThrows(IllegalArgumentException.class, () ->
+                flightController.addFlight("ZZ999", "Zzz Air", "YYC", "YYZ", dep, dep.plusHours(1), aircraftId, -5.0));
+
+        assertThrows(IllegalArgumentException.class, () -> aircraftController.addAircraft("", 10, 4, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> aircraftController.addAircraft("Bad Jet", 0, 4, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> aircraftController.addAircraft("Bad Jet", 10, 9, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> aircraftController.addAircraft("Bad Jet", 5, 4, 3, 3));
+
+        assertThrows(IllegalArgumentException.class, () -> airportController.addAirport("ZZ", "Too Short"));
+        assertThrows(IllegalArgumentException.class, () -> airportController.addAirport("ZZZ", ""));
+    }
+
+    @Test
     void walkInCustomerCanBeCreatedAndEdited() {
         int before = customerController.findAll().size();
         Customer walkIn = customerController.createWalkInProfile("Walk In Person", "walkin@test.local",
