@@ -33,6 +33,7 @@ public class Main {
 
         DatabaseManager.getInstance(); // triggers schema initialization
         new SQLiteReservationDAO().expireHolds(LocalDateTime.now()); // release any stale holds before anything else touches reservations
+        new SQLiteFlightDAO().markDeparted(LocalDateTime.now()); // keep flight status consistent with the clock on every launch
         DataSeeder.seedIfEmpty();
 
         AuthController authController = new AuthController(new SQLiteUserDAO(), new SQLiteCustomerDAO());

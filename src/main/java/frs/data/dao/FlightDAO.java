@@ -3,6 +3,7 @@ package frs.data.dao;
 import frs.business.domain.Flight;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -22,4 +23,7 @@ public interface FlightDAO {
                   int aircraftId, double price);
     void update(Flight flight);
     void delete(int id);
+
+    /** Transitions every SCHEDULED flight whose departure has already passed to DEPARTED. */
+    void markDeparted(LocalDateTime now);
 }

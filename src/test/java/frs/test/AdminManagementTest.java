@@ -185,6 +185,20 @@ class AdminManagementTest extends TestDatabaseSupport {
     }
 
     @Test
+    void flightsAreMarkedDepartedOnceTheirDepartureTimePasses() {
+        Aircraft aircraft = aircraftController.findAll().get(0);
+        LocalDateTime justPassed = LocalDateTime.now().minusMinutes(5);
+        Flight flight = new SQLiteFlightDAO().insert("ZZ930", "Zzz Air", "YYC", "YYZ",
+                justPassed, justPassed.plusHours(3), aircraft.getId(), 100.0);
+        assertEquals(Flight.Status.SCHEDULED, flight.getStatus());
+
+        new SQLiteFlightDAO().markDeparted(LocalDateTime.now());
+
+        Flight afterSweep = flightController.findAll().stream().filter(f -> f.getId() == flight.getId()).findFirst().orElseThrow();
+        assertEquals(Flight.Status.DEPARTED, afterSweep.getStatus());
+    }
+
+    @Test
     void walkInCustomerCanBeCreatedAndEdited() {
         int before = customerController.findAll().size();
         Customer walkIn = customerController.createWalkInProfile("Walk In Person", "walkin@test.local",

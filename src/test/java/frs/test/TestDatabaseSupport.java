@@ -1,5 +1,6 @@
 package frs.test;
 
+import frs.data.dao.SQLiteFlightDAO;
 import frs.data.dao.SQLiteReservationDAO;
 import frs.data.db.DatabaseManager;
 import frs.data.db.DataSeeder;
@@ -30,6 +31,7 @@ public abstract class TestDatabaseSupport {
         }
         DatabaseManager.getInstance();
         new SQLiteReservationDAO().expireHolds(LocalDateTime.now());
+        new SQLiteFlightDAO().markDeparted(LocalDateTime.now());
         DataSeeder.seedIfEmpty();
         pinThisMonthsPromotionForTests();
     }

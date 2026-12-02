@@ -165,6 +165,17 @@ public class SQLiteFlightDAO implements FlightDAO {
         }
     }
 
+    @Override
+    public void markDeparted(LocalDateTime now) {
+        String sql = "UPDATE flights SET status = 'DEPARTED' WHERE status = 'SCHEDULED' AND departure_datetime < ?";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setString(1, DateTimeUtil.toDb(now));
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to mark departed flights", e);
+        }
+    }
+
     private Flight map(ResultSet rs) throws SQLException {
         return new Flight(
                 rs.getInt("id"),
