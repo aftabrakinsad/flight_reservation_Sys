@@ -1,7 +1,11 @@
 package frs.business.control;
 
+import frs.business.domain.Aircraft;
 import frs.business.domain.Flight;
+import frs.business.domain.Reservation;
+import frs.data.dao.AircraftDAO;
 import frs.data.dao.FlightDAO;
+import frs.data.dao.ReservationDAO;
 import frs.util.Validation;
 
 import java.time.LocalDateTime;
@@ -10,10 +14,15 @@ import java.util.List;
 /** Control class for the Admin "manage flights" use case (FR 3.4). */
 public class FlightManagementController {
     private final FlightDAO flightDAO;
+    private final AircraftDAO aircraftDAO;
+    private final ReservationDAO reservationDAO;
     private final BookingController bookingController;
 
-    public FlightManagementController(FlightDAO flightDAO, BookingController bookingController) {
+    public FlightManagementController(FlightDAO flightDAO, AircraftDAO aircraftDAO, ReservationDAO reservationDAO,
+                                       BookingController bookingController) {
         this.flightDAO = flightDAO;
+        this.aircraftDAO = aircraftDAO;
+        this.reservationDAO = reservationDAO;
         this.bookingController = bookingController;
     }
 
@@ -30,7 +39,27 @@ public class FlightManagementController {
     public void updateFlight(Flight flight) {
         validate(flight.getFlightNumber(), flight.getAirline(), flight.getOrigin(), flight.getDestination(),
                 flight.getDepartureDateTime(), flight.getArrivalDateTime(), flight.getPrice());
+        requireNoStrandedBookings(flight);
         flightDAO.update(flight);
+    }
+
+    /** Reassigning to a different (or reshaped) aircraft must not strand an active reservation's seat. */
+    private void requireNoStrandedBookings(Flight flight) {
+        List<Reservation> active = reservationDAO.findByFlight(flight.getId()).stream()
+                .filter(r -> "PENDING_PAYMENT".equals(r.getStatus()) || "CONFIRMED".equals(r.getStatus()))
+                .toList();
+        if (active.isEmpty()) {
+            return;
+        }
+        Aircraft newAircraft = aircraftDAO.findById(flight.getAircraftId())
+                .orElseThrow(() -> new IllegalArgumentException("Aircraft not found."));
+        for (Reservation reservation : active) {
+            if (newAircraft.findSeat(reservation.getSeatLabel()).isEmpty()) {
+                throw new IllegalStateException("Cannot reassign this flight: reservation "
+                        + reservation.getConfirmationCode() + " holds seat " + reservation.getSeatLabel()
+                        + ", which doesn't exist on " + newAircraft.getModel() + ".");
+            }
+        }
     }
 
     /** Enforced here, not just in FlightFormDialog, so a caller that bypasses the UI can't skip it. */

@@ -45,8 +45,10 @@ public class Main {
                 new SQLiteAircraftDAO(), promotionController, paymentController);
         CustomerController customerController = new CustomerController(new SQLiteCustomerDAO());
         FlightManagementController flightManagementController =
-                new FlightManagementController(new SQLiteFlightDAO(), bookingController);
-        AircraftController aircraftController = new AircraftController(new SQLiteAircraftDAO());
+                new FlightManagementController(new SQLiteFlightDAO(), new SQLiteAircraftDAO(),
+                        new SQLiteReservationDAO(), bookingController);
+        AircraftController aircraftController =
+                new AircraftController(new SQLiteAircraftDAO(), new SQLiteFlightDAO(), new SQLiteReservationDAO());
         AirportController airportController = new AirportController(new SQLiteAirportDAO());
 
         SwingUtilities.invokeLater(() -> {

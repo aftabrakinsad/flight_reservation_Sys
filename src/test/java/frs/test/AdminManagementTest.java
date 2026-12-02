@@ -36,9 +36,10 @@ class AdminManagementTest extends TestDatabaseSupport {
             new PaymentController(new SQLitePaymentDAO(), new SQLiteReservationDAO(), new SQLiteFlightDAO());
     private final BookingController bookingController = new BookingController(new SQLiteReservationDAO(),
             new SQLiteFlightDAO(), new SQLiteAircraftDAO(), promotionController, paymentController);
-    private final FlightManagementController flightController =
-            new FlightManagementController(new SQLiteFlightDAO(), bookingController);
-    private final AircraftController aircraftController = new AircraftController(new SQLiteAircraftDAO());
+    private final FlightManagementController flightController = new FlightManagementController(
+            new SQLiteFlightDAO(), new SQLiteAircraftDAO(), new SQLiteReservationDAO(), bookingController);
+    private final AircraftController aircraftController =
+            new AircraftController(new SQLiteAircraftDAO(), new SQLiteFlightDAO(), new SQLiteReservationDAO());
     private final AirportController airportController = new AirportController(new SQLiteAirportDAO());
     private final CustomerController customerController = new CustomerController(new SQLiteCustomerDAO());
 
@@ -150,6 +151,37 @@ class AdminManagementTest extends TestDatabaseSupport {
 
         assertThrows(IllegalArgumentException.class, () -> airportController.addAirport("ZZ", "Too Short"));
         assertThrows(IllegalArgumentException.class, () -> airportController.addAirport("ZZZ", ""));
+    }
+
+    @Test
+    void shrinkingAnAircraftThatWouldStrandABookingIsRejected() {
+        Aircraft aircraft = aircraftController.addAircraft("Strand Test Jet", 10, 4, 0, 0); // seats 1A..10D
+        LocalDateTime dep = LocalDateTime.now().plusDays(5);
+        Flight flight = flightController.addFlight("ZZ910", "Zzz Air", "YYC", "YYZ", dep, dep.plusHours(3), aircraft.getId(), 100.0);
+
+        int userId = new SQLiteUserDAO().findByUsername("cust1").orElseThrow().getId();
+        int customerId = new SQLiteCustomerDAO().findByUserId(userId).orElseThrow().getId();
+        bookingController.createBooking(customerId, flight.getId(), "10A", "FREEFLIGHT", userId); // only exists while rows=10
+
+        Aircraft shrunk = new Aircraft(aircraft.getId(), aircraft.getModel(), 5, 4, 0, 0); // would drop row 10 entirely
+        assertThrows(IllegalStateException.class, () -> aircraftController.updateAircraft(shrunk));
+    }
+
+    @Test
+    void reassigningAFlightToAnIncompatibleAircraftIsRejected() {
+        Aircraft small = aircraftController.addAircraft("Small Jet", 3, 4, 0, 0); // seats 1A..3D only
+        Aircraft big = aircraftController.addAircraft("Big Jet", 10, 4, 0, 0);
+        LocalDateTime dep = LocalDateTime.now().plusDays(5);
+        Flight flight = flightController.addFlight("ZZ920", "Zzz Air", "YYC", "YYZ", dep, dep.plusHours(3), big.getId(), 100.0);
+
+        int userId = new SQLiteUserDAO().findByUsername("cust1").orElseThrow().getId();
+        int customerId = new SQLiteCustomerDAO().findByUserId(userId).orElseThrow().getId();
+        bookingController.createBooking(customerId, flight.getId(), "10A", "FREEFLIGHT", userId); // doesn't exist on "small"
+
+        Flight reassigned = new Flight(flight.getId(), flight.getFlightNumber(), flight.getAirline(), flight.getOrigin(),
+                flight.getDestination(), flight.getDepartureDateTime(), flight.getArrivalDateTime(), small.getId(),
+                flight.getPrice(), flight.getStatus(), flight.getSeatsAvailable());
+        assertThrows(IllegalStateException.class, () -> flightController.updateFlight(reassigned));
     }
 
     @Test
