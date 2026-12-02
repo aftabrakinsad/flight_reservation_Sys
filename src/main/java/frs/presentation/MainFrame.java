@@ -9,6 +9,8 @@ import frs.business.control.FlightManagementController;
 import frs.business.control.FlightSearchController;
 import frs.business.control.PaymentController;
 import frs.business.control.PromotionController;
+import frs.business.domain.Promotion;
+import frs.business.domain.Role;
 import frs.business.domain.User;
 import frs.presentation.admin.AdminDashboard;
 import frs.presentation.agent.AgentDashboard;
@@ -83,6 +85,19 @@ public class MainFrame extends JFrame {
         appContainer.revalidate();
         appContainer.repaint();
         cardLayout.show(rootPanel, CARD_APP);
+
+        // The monthly promotion is a customer-facing perk (FR 3.7): shown once per month, to a
+        // signed-in customer, never at raw app startup to whoever happens to launch the jar.
+        if (user.getRole() == Role.CUSTOMER) {
+            promotionController.checkMonthlyPromotionForNotice().ifPresent(this::showPromotionNotice);
+        }
+    }
+
+    private void showPromotionNotice(Promotion promo) {
+        JOptionPane.showMessageDialog(this,
+                promo.getTitle() + "\n" + promo.getDescription() + "\nUse code " + promo.getCode()
+                        + " for " + promo.getDiscountPercent() + "% off!",
+                "This Month's Promotion", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private void onLogout() {

@@ -21,7 +21,6 @@ import frs.data.dao.SQLiteReservationDAO;
 import frs.data.dao.SQLiteUserDAO;
 import frs.data.dao.UserDAO;
 import frs.util.ConfirmationCodeGenerator;
-import frs.util.DateTimeUtil;
 import frs.util.PasswordUtil;
 
 import java.sql.SQLException;
@@ -150,17 +149,12 @@ public final class DataSeeder {
         PromotionDAO promotionDAO = new SQLitePromotionDAO();
         promotionDAO.insert("Winter Getaway", "Save on winter travel across the network.", "WINTER25", 25, true);
         promotionDAO.insert("Loyalty Bonus", "A thank-you discount for returning customers.", "LOYAL10", 10, true);
-        var freeFlight = promotionDAO.insert("Founders Freebie", "A limited-time full-fare giveaway.", "FREEFLIGHT", 100, true);
-
-        // Pin this month's promotion to the 100%-off one so the $0 auto-confirm
-        // path is reliably demoable on first run, instead of leaving it to
-        // random selection (later months fall through to genuine randomness).
-        String yearMonth = DateTimeUtil.currentYearMonth();
-        try (Statement st = DatabaseManager.getInstance().getConnection().createStatement()) {
-            st.execute("INSERT INTO monthly_promotions (year_month, promotion_id) VALUES ('" + yearMonth + "', " + freeFlight.getId() + ")");
-        } catch (SQLException e) {
-            throw new RuntimeException("Failed to seed monthly promotion", e);
-        }
+        promotionDAO.insert("Founders Freebie", "A limited-time full-fare giveaway.", "FREEFLIGHT", 100, true);
+        // Which one is actually in effect this month is left to genuine random
+        // selection the first time PromotionController asks (see
+        // SQLitePromotionDAO.selectAndPersistMonthlyPromotion) -- it must not be
+        // pinned here, or the "random" promotion is never actually random, and
+        // anyone who knows the pinned code gets free flights all month.
     }
 
     private static boolean isTableEmpty(String tableName) {

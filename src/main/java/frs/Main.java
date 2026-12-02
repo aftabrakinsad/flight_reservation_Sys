@@ -11,7 +11,6 @@ import frs.business.control.FlightManagementController;
 import frs.business.control.FlightSearchController;
 import frs.business.control.PaymentController;
 import frs.business.control.PromotionController;
-import frs.business.domain.Promotion;
 import frs.data.dao.SQLiteAircraftDAO;
 import frs.data.dao.SQLiteAirportDAO;
 import frs.data.dao.SQLiteCustomerDAO;
@@ -55,16 +54,7 @@ public class Main {
                     paymentController, promotionController, customerController, flightManagementController,
                     aircraftController, airportController);
             frame.setVisible(true);
-
-            promotionController.checkMonthlyPromotionForNotice().ifPresent(promo -> showPromotionNotice(frame, promo));
         });
-    }
-
-    private static void showPromotionNotice(JFrame owner, Promotion promo) {
-        JOptionPane.showMessageDialog(owner,
-                promo.getTitle() + "\n" + promo.getDescription() + "\nUse code " + promo.getCode()
-                        + " for " + promo.getDiscountPercent() + "% off!",
-                "This Month's Promotion", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private static void applyLookAndFeel() {

@@ -12,6 +12,7 @@ import frs.business.domain.Aircraft;
 import frs.business.domain.Customer;
 import frs.business.domain.Flight;
 import frs.business.domain.PaymentMethod;
+import frs.business.domain.Promotion;
 import frs.business.domain.Reservation;
 import frs.business.domain.Seat;
 import frs.business.domain.SeatClass;
@@ -213,6 +214,19 @@ class BookingFlowTest extends TestDatabaseSupport {
         paymentController.refund(reservation.getId(), quote.getFareDifference());
         assertEquals(balanceBeforeCharge, paymentController.totalRefundableBalance(reservation.getId()), 0.01,
                 "the fare-difference charge must be fully reversed once the modification fails");
+    }
+
+    @Test
+    void monthlyPromotionSelectionIsStableAndOnlyItsOwnCodeResolves() {
+        Promotion first = promotionController.getCurrentMonthPromotion().orElseThrow();
+        Promotion second = promotionController.getCurrentMonthPromotion().orElseThrow();
+        assertEquals(first.getId(), second.getId(), "the month's selection must not be re-rolled on every call");
+
+        assertTrue(promotionController.resolveCode(first.getCode()).isPresent());
+        String otherRealCode = List.of("WINTER25", "LOYAL10", "FREEFLIGHT").stream()
+                .filter(c -> !c.equalsIgnoreCase(first.getCode())).findFirst().orElseThrow();
+        assertTrue(promotionController.resolveCode(otherRealCode).isEmpty(),
+                "a code other than this month's selection must not resolve, even though it names a real promotion");
     }
 
     @Test
