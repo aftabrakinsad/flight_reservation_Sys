@@ -57,7 +57,7 @@ class AdminManagementTest extends TestDatabaseSupport {
     private final AircraftController aircraftController =
             new AircraftController(new SQLiteAircraftDAO(), new SQLiteFlightDAO(), new SQLiteReservationDAO());
     private final AirportController airportController = new AirportController(new SQLiteAirportDAO());
-    private final CustomerController customerController = new CustomerController(new SQLiteCustomerDAO());
+    private final CustomerController customerController = new CustomerController(new SQLiteCustomerDAO(), new SQLiteUserDAO());
 
     @Test
     void airportCrudRoundTripsAndRejectsRemovalWhenInUse() {
@@ -230,6 +230,24 @@ class AdminManagementTest extends TestDatabaseSupport {
             assertThrows(AuthorizationException.class, () -> aircraftController.addAircraft("Nope Jet", 10, 4, 0, 0));
         } finally {
             loginAsAdmin();
+        }
+    }
+
+    @Test
+    void editingALinkedCustomersNameAlsoUpdatesTheUserRecord() {
+        User user = new SQLiteUserDAO().findByUsername("cust1").orElseThrow();
+        Customer customer = new SQLiteCustomerDAO().findByUserId(user.getId()).orElseThrow();
+        String originalName = customer.getFullName();
+        try {
+            customer.setFullName("Renamed Customer");
+            customerController.updateProfile(customer);
+
+            assertEquals("Renamed Customer", customerController.findById(customer.getId()).orElseThrow().getFullName());
+            assertEquals("Renamed Customer", new SQLiteUserDAO().findById(user.getId()).orElseThrow().getFullName(),
+                    "editing a linked customer's name must also update the users table, not just customers");
+        } finally {
+            customer.setFullName(originalName);
+            customerController.updateProfile(customer);
         }
     }
 
