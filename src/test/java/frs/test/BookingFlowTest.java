@@ -171,9 +171,12 @@ class BookingFlowTest extends TestDatabaseSupport {
 
         assertEquals(anotherSeat.getLabel(), modified.getSeatLabel());
         if (quote.getFareDifference() > 0) {
-            assertTrue(balanceAfter > balanceBefore);
+            assertEquals(balanceBefore + quote.getFareDifference(), balanceAfter, 0.01);
         } else if (quote.getFareDifference() < 0) {
-            assertTrue(balanceAfter < balanceBefore);
+            // Must land on the exact expected balance, not merely "less than before" --
+            // a balance that wrongly reads $0 would still satisfy a plain "<" check.
+            assertEquals(balanceBefore + quote.getFareDifference(), balanceAfter, 0.01);
+            assertTrue(balanceAfter > 0, "a partial refund must leave a non-zero outstanding balance");
         }
     }
 
@@ -237,6 +240,45 @@ class BookingFlowTest extends TestDatabaseSupport {
 
         paymentController.refund(reservation.getId(), paidAmount - halfRefund);
         assertEquals("REFUNDED", paymentController.findByReservation(reservation.getId()).get(0).getStatus());
+    }
+
+    @Test
+    void cancellingAfterAPartialRefundStillRefundsWhatsActuallyLeft() {
+        // Exactly the scenario a buggy totalRefundableBalance query hides: pay for Business,
+        // downgrade to Economy (a real partial refund lands on the one payment row), then
+        // cancel -- the cancellation refund must reflect what's still outstanding, not $0.
+        // Uses a dedicated flight comfortably >24h out (not the shared sb101(), whose "tomorrow
+        // at 8am" departure can drift under the 24h full-refund threshold depending on time of day).
+        Aircraft sharedAircraft = new SQLiteAircraftDAO().findAll().get(0);
+        LocalDateTime farDeparture = LocalDateTime.now().plusDays(10);
+        Flight flight = new SQLiteFlightDAO().insert("TST301", "Test Air", "YYC", "YYZ",
+                farDeparture, farDeparture.plusHours(3), sharedAircraft.getId(), 200.00);
+        Aircraft aircraft = flightSearchController.getAircraft(flight.getAircraftId()).orElseThrow();
+        List<String> takenBefore = bookingController.findTakenSeats(flight.getId());
+        Seat businessSeat = aircraft.getSeats().stream()
+                .filter(s -> s.getSeatClass() == SeatClass.BUSINESS && !takenBefore.contains(s.getLabel()))
+                .findFirst().orElseThrow();
+        Seat economySeat = aircraft.getSeats().stream()
+                .filter(s -> s.getSeatClass() == SeatClass.ECONOMY && !takenBefore.contains(s.getLabel()))
+                .findFirst().orElseThrow();
+
+        Reservation reservation = bookingController.createBooking(custId(), flight.getId(), businessSeat.getLabel(), "", custUserId());
+        PaymentDetails approved = new PaymentDetails(PaymentMethod.CREDIT_CARD, "Carol Customer",
+                "4111 1111 1111 1111", 12, LocalDateTime.now().getYear() + 2, "123");
+        paymentController.pay(reservation.getId(), approved);
+
+        ModificationQuote downgrade = bookingController.quoteModification(reservation, flight.getId(), economySeat.getLabel());
+        assertTrue(downgrade.getFareDifference() < 0, "moving business -> economy must cost less");
+        Reservation afterDowngrade = bookingController.applyModification(reservation.getId(), flight.getId(), economySeat.getLabel());
+        assertEquals("PARTIALLY_REFUNDED", paymentController.findByReservation(reservation.getId()).get(0).getStatus());
+
+        double remainingBalance = paymentController.totalRefundableBalance(afterDowngrade.getId());
+        assertTrue(remainingBalance > 0, "the still-outstanding balance on a PARTIALLY_REFUNDED payment must not read as $0");
+
+        double refundOnCancel = bookingController.cancelReservation(afterDowngrade.getId());
+        assertEquals(remainingBalance, refundOnCancel, 0.01,
+                "cancelling after a partial refund must refund what's actually still outstanding, not $0");
+        assertTrue(refundOnCancel > 0);
     }
 
     @Test
