@@ -176,6 +176,21 @@ class BookingFlowTest extends TestDatabaseSupport {
     }
 
     @Test
+    void pastDepartureFlightsAreExcludedFromSearchAndBooking() {
+        Aircraft aircraft = new SQLiteAircraftDAO().findAll().get(0);
+        LocalDateTime past = LocalDateTime.now().minusDays(1);
+        Flight pastFlight = new SQLiteFlightDAO().insert("TST201", "Test Air", "YYC", "YYZ",
+                past, past.plusHours(3), aircraft.getId(), 150.00);
+
+        boolean stillAppearsInSearch = flightSearchController.searchFlights("YYC", "YYZ", null, null).stream()
+                .anyMatch(f -> f.getId() == pastFlight.getId());
+        assertFalse(stillAppearsInSearch, "a flight that already departed must not appear in search results");
+
+        assertThrows(IllegalStateException.class,
+                () -> bookingController.createBooking(custId(), pastFlight.getId(), "1A", "", custUserId()));
+    }
+
+    @Test
     void cancellingRefundsInFullAtLeast24hOutAndHalfOtherwise() {
         Aircraft aircraft = new SQLiteAircraftDAO().findAll().get(0);
         LocalDateTime now = LocalDateTime.now();

@@ -59,8 +59,9 @@ public class SQLiteFlightDAO implements FlightDAO {
                 SELECT_WITH_AVAILABILITY +
                 " JOIN airports ao ON f.origin = ao.code " +
                 " JOIN airports ad ON f.destination = ad.code " +
-                " WHERE f.status = 'SCHEDULED'");
+                " WHERE f.status = 'SCHEDULED' AND f.departure_datetime > ?");
         List<Object> params = new ArrayList<>();
+        params.add(DateTimeUtil.toDb(LocalDateTime.now()));
         if (origin != null && !origin.isBlank()) {
             sql.append(" AND (ao.code LIKE ? OR ao.city LIKE ?)");
             params.add("%" + origin + "%");

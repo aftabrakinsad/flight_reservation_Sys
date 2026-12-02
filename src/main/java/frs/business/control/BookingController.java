@@ -68,6 +68,9 @@ public class BookingController {
             if (flight.getStatus() != Flight.Status.SCHEDULED) {
                 throw new IllegalStateException("This flight is no longer available for booking");
             }
+            if (!flight.getDepartureDateTime().isAfter(LocalDateTime.now())) {
+                throw new IllegalStateException("This flight has already departed and can no longer be booked");
+            }
             Aircraft aircraft = aircraftDAO.findById(flight.getAircraftId())
                     .orElseThrow(() -> new IllegalStateException("Aircraft not found for this flight"));
             Seat seat = SeatAvailability.findByLabel(aircraft, seatLabel)
