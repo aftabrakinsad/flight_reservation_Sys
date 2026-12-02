@@ -11,7 +11,6 @@ import frs.business.control.FlightManagementController;
 import frs.business.control.FlightSearchController;
 import frs.business.control.PaymentController;
 import frs.business.control.PromotionController;
-import frs.business.domain.Promotion;
 import frs.data.dao.SQLiteAircraftDAO;
 import frs.data.dao.SQLiteAirportDAO;
 import frs.data.dao.SQLiteCustomerDAO;
@@ -34,6 +33,7 @@ public class Main {
 
         DatabaseManager.getInstance(); // triggers schema initialization
         new SQLiteReservationDAO().expireHolds(LocalDateTime.now()); // release any stale holds before anything else touches reservations
+        new SQLiteFlightDAO().markDeparted(LocalDateTime.now()); // keep flight status consistent with the clock on every launch
         DataSeeder.seedIfEmpty();
 
         AuthController authController = new AuthController(new SQLiteUserDAO(), new SQLiteCustomerDAO());
@@ -44,9 +44,12 @@ public class Main {
                 new PaymentController(new SQLitePaymentDAO(), new SQLiteReservationDAO(), new SQLiteFlightDAO());
         BookingController bookingController = new BookingController(new SQLiteReservationDAO(), new SQLiteFlightDAO(),
                 new SQLiteAircraftDAO(), promotionController, paymentController);
-        CustomerController customerController = new CustomerController(new SQLiteCustomerDAO());
-        FlightManagementController flightManagementController = new FlightManagementController(new SQLiteFlightDAO());
-        AircraftController aircraftController = new AircraftController(new SQLiteAircraftDAO());
+        CustomerController customerController = new CustomerController(new SQLiteCustomerDAO(), new SQLiteUserDAO());
+        FlightManagementController flightManagementController =
+                new FlightManagementController(new SQLiteFlightDAO(), new SQLiteAircraftDAO(),
+                        new SQLiteReservationDAO(), bookingController);
+        AircraftController aircraftController =
+                new AircraftController(new SQLiteAircraftDAO(), new SQLiteFlightDAO(), new SQLiteReservationDAO());
         AirportController airportController = new AirportController(new SQLiteAirportDAO());
 
         SwingUtilities.invokeLater(() -> {
@@ -54,16 +57,7 @@ public class Main {
                     paymentController, promotionController, customerController, flightManagementController,
                     aircraftController, airportController);
             frame.setVisible(true);
-
-            promotionController.checkMonthlyPromotionForNotice().ifPresent(promo -> showPromotionNotice(frame, promo));
         });
-    }
-
-    private static void showPromotionNotice(JFrame owner, Promotion promo) {
-        JOptionPane.showMessageDialog(owner,
-                promo.getTitle() + "\n" + promo.getDescription() + "\nUse code " + promo.getCode()
-                        + " for " + promo.getDiscountPercent() + "% off!",
-                "This Month's Promotion", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private static void applyLookAndFeel() {

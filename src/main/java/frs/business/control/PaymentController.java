@@ -74,7 +74,12 @@ public class PaymentController {
         });
     }
 
-    /** Used only from BookingController.applyModification, which is already inside its own transaction. */
+    /**
+     * Called by the UI before attempting a modification that costs more, not from within
+     * BookingController.applyModification's own transaction -- the two are separate calls, so
+     * if applyModification subsequently fails (e.g. the seat was taken in the meantime), the
+     * caller is responsible for refunding this charge (see ModifyReservationDialog.onApplyChange).
+     */
     public PaymentResult chargeDifference(int reservationId, double amount, PaymentDetails details) {
         List<String> errors = details.validate();
         if (!errors.isEmpty()) {
@@ -88,14 +93,14 @@ public class PaymentController {
         });
     }
 
-    /** Refunds the newest PAID payment(s) first, capping each at its own remaining refundable balance. */
+    /** Refunds the newest PAID/PARTIALLY_REFUNDED payment(s) first, capping each at its own remaining balance. */
     public double refund(int reservationId, double requestedAmount) {
         List<Payment> payments = paymentDAO.findByReservationId(reservationId);
         double remaining = requestedAmount;
         double totalRefunded = 0;
         for (Payment payment : payments) {
             if (remaining <= 0) break;
-            if (!"PAID".equals(payment.getStatus())) continue;
+            if (!"PAID".equals(payment.getStatus()) && !"PARTIALLY_REFUNDED".equals(payment.getStatus())) continue;
             double available = payment.getAmount() - payment.getRefundedAmount();
             double chunk = Math.min(available, remaining);
             if (chunk <= 0) continue;

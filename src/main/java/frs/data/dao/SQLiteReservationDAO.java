@@ -48,6 +48,21 @@ public class SQLiteReservationDAO implements ReservationDAO {
     }
 
     @Override
+    public List<Reservation> findByFlight(int flightId) {
+        String sql = "SELECT * FROM reservations WHERE flight_id = ? ORDER BY booking_date DESC";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setInt(1, flightId);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Reservation> result = new ArrayList<>();
+                while (rs.next()) result.add(map(rs));
+                return result;
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to find reservations by flight", e);
+        }
+    }
+
+    @Override
     public Optional<Reservation> findById(int id) {
         String sql = "SELECT * FROM reservations WHERE id = ?";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {

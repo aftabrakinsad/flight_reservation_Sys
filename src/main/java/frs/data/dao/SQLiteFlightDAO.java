@@ -59,8 +59,9 @@ public class SQLiteFlightDAO implements FlightDAO {
                 SELECT_WITH_AVAILABILITY +
                 " JOIN airports ao ON f.origin = ao.code " +
                 " JOIN airports ad ON f.destination = ad.code " +
-                " WHERE f.status = 'SCHEDULED'");
+                " WHERE f.status = 'SCHEDULED' AND f.departure_datetime > ?");
         List<Object> params = new ArrayList<>();
+        params.add(DateTimeUtil.toDb(LocalDateTime.now()));
         if (origin != null && !origin.isBlank()) {
             sql.append(" AND (ao.code LIKE ? OR ao.city LIKE ?)");
             params.add("%" + origin + "%");
@@ -161,6 +162,17 @@ public class SQLiteFlightDAO implements FlightDAO {
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new RuntimeException("Cannot delete flight: it has existing reservations", e);
+        }
+    }
+
+    @Override
+    public void markDeparted(LocalDateTime now) {
+        String sql = "UPDATE flights SET status = 'DEPARTED' WHERE status = 'SCHEDULED' AND departure_datetime < ?";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setString(1, DateTimeUtil.toDb(now));
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to mark departed flights", e);
         }
     }
 

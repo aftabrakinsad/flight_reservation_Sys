@@ -2,15 +2,18 @@ package frs.business.control;
 
 import frs.business.domain.Customer;
 import frs.data.dao.CustomerDAO;
+import frs.data.dao.UserDAO;
 
 import java.util.List;
 import java.util.Optional;
 
 public class CustomerController {
     private final CustomerDAO customerDAO;
+    private final UserDAO userDAO;
 
-    public CustomerController(CustomerDAO customerDAO) {
+    public CustomerController(CustomerDAO customerDAO, UserDAO userDAO) {
         this.customerDAO = customerDAO;
+        this.userDAO = userDAO;
     }
 
     public List<Customer> findAll() {
@@ -29,7 +32,15 @@ public class CustomerController {
         return customerDAO.insert(userId, fullName, email, phone, address, dateOfBirth);
     }
 
+    /**
+     * fullName is stored on both customers and (for a linked account) users -- used in the
+     * header's "Name • Role" badge. Keeps both in sync; previously only customers was updated,
+     * so an edited name went stale everywhere the User record was the source.
+     */
     public void updateProfile(Customer customer) {
         customerDAO.update(customer);
+        if (customer.getUserId() != null) {
+            userDAO.updateFullName(customer.getUserId(), customer.getFullName());
+        }
     }
 }

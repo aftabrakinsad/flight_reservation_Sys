@@ -10,6 +10,7 @@ import java.util.Optional;
 public interface ReservationDAO {
     List<Reservation> findAll();
     List<Reservation> findByCustomer(int customerId);
+    List<Reservation> findByFlight(int flightId);
     Optional<Reservation> findById(int id);
     List<String> findTakenSeatLabels(int flightId);
     Reservation insert(String confirmationCode, int customerId, int flightId, String seatLabel,

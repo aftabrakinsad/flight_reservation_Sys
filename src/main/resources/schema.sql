@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS payments (
     amount REAL NOT NULL,
     method TEXT NOT NULL CHECK (method IN ('CREDIT_CARD', 'DEBIT_CARD', 'PAYPAL_SIM')),
     card_last4 TEXT,
-    status TEXT NOT NULL CHECK (status IN ('PAID', 'FAILED', 'REFUNDED')),
+    status TEXT NOT NULL CHECK (status IN ('PAID', 'FAILED', 'REFUNDED', 'PARTIALLY_REFUNDED')),
     failure_reason TEXT,
     transaction_ref TEXT,
     refunded_amount REAL NOT NULL DEFAULT 0,

@@ -61,6 +61,18 @@ public class SQLiteUserDAO implements UserDAO {
         }
     }
 
+    @Override
+    public void updateFullName(int userId, String fullName) {
+        String sql = "UPDATE users SET full_name = ? WHERE id = ?";
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setString(1, fullName);
+            ps.setInt(2, userId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to update user full name", e);
+        }
+    }
+
     private User map(ResultSet rs) throws SQLException {
         return new User(
                 rs.getInt("id"),

@@ -68,6 +68,9 @@ public class BookingController {
             if (flight.getStatus() != Flight.Status.SCHEDULED) {
                 throw new IllegalStateException("This flight is no longer available for booking");
             }
+            if (!flight.getDepartureDateTime().isAfter(LocalDateTime.now())) {
+                throw new IllegalStateException("This flight has already departed and can no longer be booked");
+            }
             Aircraft aircraft = aircraftDAO.findById(flight.getAircraftId())
                     .orElseThrow(() -> new IllegalStateException("Aircraft not found for this flight"));
             Seat seat = SeatAvailability.findByLabel(aircraft, seatLabel)
@@ -172,6 +175,33 @@ public class BookingController {
             reservation.cancel();
             reservationDAO.updateStatus(reservationId, reservation.getStatus());
             return actuallyRefunded;
+        });
+    }
+
+    /**
+     * Called when Admin cancels a flight: the airline is at fault, not the passenger, so every
+     * affected reservation is cancelled and refunded in full regardless of the normal 24h tier,
+     * and any reservation still awaiting payment has its hold released immediately.
+     */
+    public List<Reservation> cancelReservationsForCancelledFlight(int flightId) {
+        return TransactionManager.inTransaction(() -> {
+            List<Reservation> affected = reservationDAO.findByFlight(flightId).stream()
+                    .filter(r -> "PENDING_PAYMENT".equals(r.getStatus()) || "CONFIRMED".equals(r.getStatus()))
+                    .toList();
+            for (Reservation reservation : affected) {
+                if ("PENDING_PAYMENT".equals(reservation.getStatus())) {
+                    reservation.expire();
+                    reservationDAO.updateStatus(reservation.getId(), reservation.getStatus());
+                } else {
+                    double paid = paymentController.totalRefundableBalance(reservation.getId());
+                    if (paid > 0) {
+                        paymentController.refund(reservation.getId(), paid);
+                    }
+                    reservation.cancel();
+                    reservationDAO.updateStatus(reservation.getId(), reservation.getStatus());
+                }
+            }
+            return affected;
         });
     }
 

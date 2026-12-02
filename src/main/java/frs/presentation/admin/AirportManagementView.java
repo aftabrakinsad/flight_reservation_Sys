@@ -81,7 +81,8 @@ public class AirportManagementView extends JPanel implements Refreshable {
                 airportController.addAirport(dialog.getCode(), dialog.getCity());
                 refresh();
             } catch (RuntimeException ex) {
-                JOptionPane.showMessageDialog(this, "That airport code already exists.", "Add airport failed", JOptionPane.ERROR_MESSAGE);
+                String message = ex instanceof IllegalArgumentException ? ex.getMessage() : "That airport code already exists.";
+                JOptionPane.showMessageDialog(this, message, "Add airport failed", JOptionPane.ERROR_MESSAGE);
             }
         }
     }
@@ -93,8 +94,12 @@ public class AirportManagementView extends JPanel implements Refreshable {
         AirportFormDialog dialog = new AirportFormDialog(SwingUtilities.getWindowAncestor(this), selected);
         dialog.setVisible(true);
         if (dialog.isSaved()) {
-            airportController.updateAirport(new Airport(selected.getCode(), dialog.getCity()));
-            refresh();
+            try {
+                airportController.updateAirport(new Airport(selected.getCode(), dialog.getCity()));
+                refresh();
+            } catch (RuntimeException ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Update airport failed", JOptionPane.ERROR_MESSAGE);
+            }
         }
     }
 

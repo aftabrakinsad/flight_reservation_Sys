@@ -81,9 +81,13 @@ public class AircraftManagementView extends JPanel implements Refreshable {
         AircraftFormDialog dialog = new AircraftFormDialog(SwingUtilities.getWindowAncestor(this), null);
         dialog.setVisible(true);
         if (dialog.isSaved()) {
-            aircraftController.addAircraft(dialog.getModel(), dialog.getRows(), dialog.getSeatsPerRow(),
-                    dialog.getFirstRows(), dialog.getBusinessRows());
-            refresh();
+            try {
+                aircraftController.addAircraft(dialog.getModel(), dialog.getRows(), dialog.getSeatsPerRow(),
+                        dialog.getFirstRows(), dialog.getBusinessRows());
+                refresh();
+            } catch (RuntimeException ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Add aircraft failed", JOptionPane.ERROR_MESSAGE);
+            }
         }
     }
 
@@ -94,9 +98,13 @@ public class AircraftManagementView extends JPanel implements Refreshable {
         AircraftFormDialog dialog = new AircraftFormDialog(SwingUtilities.getWindowAncestor(this), selected);
         dialog.setVisible(true);
         if (dialog.isSaved()) {
-            aircraftController.updateAircraft(new Aircraft(selected.getId(), dialog.getModel(), dialog.getRows(),
-                    dialog.getSeatsPerRow(), dialog.getFirstRows(), dialog.getBusinessRows()));
-            refresh();
+            try {
+                aircraftController.updateAircraft(new Aircraft(selected.getId(), dialog.getModel(), dialog.getRows(),
+                        dialog.getSeatsPerRow(), dialog.getFirstRows(), dialog.getBusinessRows()));
+                refresh();
+            } catch (RuntimeException ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Update aircraft failed", JOptionPane.ERROR_MESSAGE);
+            }
         }
     }
 
