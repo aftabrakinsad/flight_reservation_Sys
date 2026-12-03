@@ -166,26 +166,26 @@ public class ModifyReservationDialog extends JDialog {
             JOptionPane.showMessageDialog(this, "Choose a flight and seat first.", "Modify Reservation", JOptionPane.WARNING_MESSAGE);
             return;
         }
-        ModificationQuote quote = bookingController.quoteModification(reservation, selected.getId(), chosenSeatLabel);
         double chargedAmount = 0;
-        if (quote.getFareDifference() > 0) {
-            PaymentDialog paymentDialog = PaymentDialog.forFareDifference(this, paymentController,
-                    reservation.getId(), quote.getFareDifference());
-            paymentDialog.setVisible(true);
-            if (!paymentDialog.wasApproved()) {
-                return;
-            }
-            chargedAmount = quote.getFareDifference();
-        }
         try {
+            ModificationQuote quote = bookingController.quoteModification(reservation, selected.getId(), chosenSeatLabel);
+            if (quote.getFareDifference() > 0) {
+                PaymentDialog paymentDialog = PaymentDialog.forFareDifference(this, paymentController,
+                        reservation.getId(), quote.getFareDifference());
+                paymentDialog.setVisible(true);
+                if (!paymentDialog.wasApproved()) {
+                    return;
+                }
+                chargedAmount = quote.getFareDifference();
+            }
             bookingController.applyModification(reservation.getId(), selected.getId(), chosenSeatLabel);
             applied = true;
             JOptionPane.showMessageDialog(this, "Reservation updated.", "Modify Reservation", JOptionPane.INFORMATION_MESSAGE);
             dispose();
-        } catch (IllegalArgumentException | IllegalStateException ex) {
+        } catch (RuntimeException ex) {
             // The fare-difference charge above already went through (e.g. the seat was taken
-            // by someone else in the meantime) -- refund it so the customer isn't charged for
-            // a change that never actually happened.
+            // by someone else in the meantime, or an unexpected error struck after charging) --
+            // refund it so the customer isn't charged for a change that never actually happened.
             if (chargedAmount > 0) {
                 paymentController.refund(reservation.getId(), chargedAmount);
             }

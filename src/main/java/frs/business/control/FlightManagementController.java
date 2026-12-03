@@ -7,6 +7,7 @@ import frs.business.domain.Role;
 import frs.data.dao.AircraftDAO;
 import frs.data.dao.FlightDAO;
 import frs.data.dao.ReservationDAO;
+import frs.data.db.TransactionManager;
 import frs.util.Validation;
 
 import java.time.LocalDateTime;
@@ -85,12 +86,18 @@ public class FlightManagementController {
         }
     }
 
-    /** Airline-cancelled: every affected passenger is cancelled and refunded in the same step. */
+    /**
+     * Airline-cancelled: every affected passenger is cancelled and refunded in the same step.
+     * Wrapped in one transaction so a failure partway through (e.g. a refund failing) can't
+     * leave the flight marked CANCELLED with its bookings still active and unpaid-back.
+     */
     public void cancelFlight(Flight flight) {
         AccessControl.requireRole(Role.ADMIN);
-        flight.setStatus(Flight.Status.CANCELLED);
-        flightDAO.update(flight);
-        bookingController.cancelReservationsForCancelledFlight(flight.getId());
+        TransactionManager.inTransaction(() -> {
+            flight.setStatus(Flight.Status.CANCELLED);
+            flightDAO.update(flight);
+            bookingController.cancelReservationsForCancelledFlight(flight.getId());
+        });
     }
 
     public void removeFlight(int flightId) {

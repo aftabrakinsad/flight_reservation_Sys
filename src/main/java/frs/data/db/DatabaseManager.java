@@ -67,8 +67,9 @@ public final class DatabaseManager {
     /**
      * {@code CREATE TABLE IF NOT EXISTS} silently keeps an old table shape in
      * place when the schema changes. This turns that into a clear error
-     * instead of a confusing "no such column" failure the first time a new
-     * query runs, by checking for a column the current schema requires.
+     * instead of a confusing "no such column"/"CHECK constraint failed"
+     * failure the first time a new query runs, by checking for a column and
+     * a CHECK-constraint value the current schema requires.
      */
     private void requireCurrentSchema(Path dbPath) throws SQLException {
         try (Statement st = connection.createStatement();
@@ -83,6 +84,20 @@ public final class DatabaseManager {
             if (!hasRowsColumn) {
                 throw new RuntimeException("Database schema is out of date (missing aircraft.rows). " +
                         "Delete " + dbPath + " and relaunch to recreate it with the current schema.");
+            }
+        }
+        // PRAGMA table_info doesn't expose CHECK constraints, so check the table's own stored
+        // CREATE TABLE text instead -- an old payments table (from before PARTIALLY_REFUNDED was
+        // added) would otherwise accept the new column values but reject the new status string
+        // with a CHECK-constraint error on the first partial refund, on any machine that ran the
+        // app before this change (a teammate's, a demo laptop's).
+        try (Statement st = connection.createStatement();
+             java.sql.ResultSet rs = st.executeQuery(
+                     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payments'")) {
+            String createTableSql = rs.next() ? rs.getString("sql") : "";
+            if (!createTableSql.contains("PARTIALLY_REFUNDED")) {
+                throw new RuntimeException("Database schema is out of date (payments.status doesn't allow " +
+                        "PARTIALLY_REFUNDED). Delete " + dbPath + " and relaunch to recreate it with the current schema.");
             }
         }
     }
