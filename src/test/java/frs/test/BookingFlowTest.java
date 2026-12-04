@@ -1,6 +1,7 @@
 package frs.test;
 
 import frs.business.control.BookingController;
+import frs.business.control.CustomerController;
 import frs.business.control.FlightSearchController;
 import frs.business.control.ModificationQuote;
 import frs.business.control.PaymentController;
@@ -26,6 +27,7 @@ import frs.data.dao.SQLitePaymentDAO;
 import frs.data.dao.SQLitePromotionDAO;
 import frs.data.dao.SQLiteReservationDAO;
 import frs.data.dao.SQLiteUserDAO;
+import frs.data.db.DatabaseManager;
 import frs.app.SessionManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
@@ -152,7 +154,7 @@ class BookingFlowTest extends TestDatabaseSupport {
         Seat seat = freeSeatOn(flight);
         Reservation reservation = bookingController.createBooking(custId(), flight.getId(), seat.getLabel(), "", custUserId());
 
-        try (Statement st = frs.data.db.DatabaseManager.getInstance().getConnection().createStatement()) {
+        try (Statement st = DatabaseManager.getInstance().getConnection().createStatement()) {
             st.execute("UPDATE reservations SET hold_deadline = '2000-01-01 00:00:00' WHERE id = " + reservation.getId());
         }
         new SQLiteReservationDAO().expireHolds(LocalDateTime.now());
@@ -161,100 +163,124 @@ class BookingFlowTest extends TestDatabaseSupport {
         assertFalse(bookingController.findTakenSeats(flight.getId()).contains(seat.getLabel()));
     }
 
-    @Test
-    void modifyingAConfirmedReservationChargesOrRefundsTheFareDifference() {
-        Flight flight = sb101();
-        Seat seat = freeSeatOn(flight);
-        Reservation reservation = bookingController.createBooking(custId(), flight.getId(), seat.getLabel(), "", custUserId());
-        PaymentDetails approved = new PaymentDetails(PaymentMethod.CREDIT_CARD, "Carol Customer",
-                "4111 1111 1111 1111", 12, LocalDateTime.now().getYear() + 2, "123");
-        paymentController.pay(reservation.getId(), approved);
+    private PaymentDetails card(String number) {
+        return new PaymentDetails(PaymentMethod.CREDIT_CARD, "Test Customer", number,
+                12, LocalDateTime.now().getYear() + 2, "123");
+    }
 
-        Seat anotherSeat = flightSearchController.getAircraft(flight.getAircraftId()).orElseThrow().getSeats().stream()
-                .filter(s -> !bookingController.findTakenSeats(flight.getId()).contains(s.getLabel())
-                        && !s.getLabel().equals(seat.getLabel()))
-                .findFirst().orElseThrow();
+    private Reservation paidEconomy(String flightNumber) {
+        Flight flight = futureFlight(flightNumber);
+        Reservation r = bookingController.createBooking(custId(), flight.getId(), "12A", "", custUserId());
+        assertEquals(PaymentResult.Outcome.APPROVED,
+                paymentController.pay(r.getId(), card("4111111111111111")).getOutcome());
+        return bookingController.findByIdOrThrow(r.getId());
+    }
 
-        ModificationQuote quote = bookingController.quoteModification(reservation, flight.getId(), anotherSeat.getLabel());
-        if (quote.getFareDifference() > 0) {
-            PaymentResult charge = paymentController.chargeDifference(reservation.getId(), quote.getFareDifference(), approved);
-            assertEquals(PaymentResult.Outcome.APPROVED, charge.getOutcome());
-        }
-        double balanceBefore = paymentController.totalRefundableBalance(reservation.getId());
-        Reservation modified = bookingController.applyModification(reservation.getId(), flight.getId(), anotherSeat.getLabel());
-        double balanceAfter = paymentController.totalRefundableBalance(reservation.getId());
-
-        assertEquals(anotherSeat.getLabel(), modified.getSeatLabel());
-        if (quote.getFareDifference() > 0) {
-            assertEquals(balanceBefore + quote.getFareDifference(), balanceAfter, 0.01);
-        } else if (quote.getFareDifference() < 0) {
-            // Must land on the exact expected balance, not merely "less than before" --
-            // a balance that wrongly reads $0 would still satisfy a plain "<" check.
-            assertEquals(balanceBefore + quote.getFareDifference(), balanceAfter, 0.01);
-            assertTrue(balanceAfter > 0, "a partial refund must leave a non-zero outstanding balance");
-        }
+    private double upgradePrice(Reservation r) {
+        double amount = bookingController.quoteModification(r, r.getFlightId(), "1A").getFareDifference();
+        assertTrue(amount > 0);
+        return amount;
     }
 
     @Test
-    void aFareDifferenceChargeIsRefundedIfTheModificationThenFails() {
-        // Mirrors exactly what ModifyReservationDialog.onApplyChange now does: charge the
-        // fare difference first, then if applyModification fails, refund that same charge.
-        Flight flight = sb101();
-        Aircraft aircraft = flightSearchController.getAircraft(flight.getAircraftId()).orElseThrow();
-        List<String> takenBefore = bookingController.findTakenSeats(flight.getId());
-        // Pick seats of different classes so the fare difference is guaranteed non-zero.
-        Seat economySeat = aircraft.getSeats().stream()
-                .filter(s -> s.getSeatClass() == SeatClass.ECONOMY && !takenBefore.contains(s.getLabel()))
-                .findFirst().orElseThrow();
-        Seat businessSeat = aircraft.getSeats().stream()
-                .filter(s -> s.getSeatClass() == SeatClass.BUSINESS
-                        && !takenBefore.contains(s.getLabel()) && !s.getLabel().equals(economySeat.getLabel()))
-                .findFirst().orElseThrow();
-
-        Reservation reservation = bookingController.createBooking(custId(), flight.getId(), economySeat.getLabel(), "", custUserId());
-        PaymentDetails approved = new PaymentDetails(PaymentMethod.CREDIT_CARD, "Carol Customer",
-                "4111 1111 1111 1111", 12, LocalDateTime.now().getYear() + 2, "123");
-        paymentController.pay(reservation.getId(), approved);
-        double balanceBeforeCharge = paymentController.totalRefundableBalance(reservation.getId());
-
-        ModificationQuote quote = bookingController.quoteModification(reservation, flight.getId(), businessSeat.getLabel());
-        assertTrue(quote.getFareDifference() > 0, "moving economy -> business must cost more");
-
-        // Someone else takes the target seat between quoting and applying.
-        bookingController.createBooking(custId(), flight.getId(), businessSeat.getLabel(), "FREEFLIGHT", custUserId());
-
-        PaymentResult charge = paymentController.chargeDifference(reservation.getId(), quote.getFareDifference(), approved);
-        assertEquals(PaymentResult.Outcome.APPROVED, charge.getOutcome());
-
+    void upgradeRequiresTheReviewedFareAndCannotChargeTwice() {
+        Reservation r = paidEconomy("UP1");
+        int id = r.getId();
+        int flight = r.getFlightId();
+        double amount = upgradePrice(r);
+        PaymentDetails approved = card("4111111111111111");
+        assertThrows(IllegalStateException.class, () -> bookingController.applyModification(id, flight, "1A"));
         assertThrows(IllegalStateException.class,
-                () -> bookingController.applyModification(reservation.getId(), flight.getId(), businessSeat.getLabel()));
-
-        paymentController.refund(reservation.getId(), quote.getFareDifference());
-        assertEquals(balanceBeforeCharge, paymentController.totalRefundableBalance(reservation.getId()), 0.01,
-                "the fare-difference charge must be fully reversed once the modification fails");
+                () -> bookingController.payAndModify(id, flight, "1A", amount - 1, approved));
+        assertEquals("12A", bookingController.findByIdOrThrow(id).getSeatLabel());
+        assertEquals(1, paymentController.findByReservation(id).size());
+        assertEquals(PaymentResult.Outcome.APPROVED,
+                bookingController.payAndModify(id, flight, "1A", amount, approved).getOutcome());
+        Reservation changed = bookingController.findByIdOrThrow(id);
+        assertEquals("1A", changed.getSeatLabel());
+        assertEquals(r.getTotalPrice() + amount, changed.getTotalPrice(), 0.001);
+        assertEquals(changed.getTotalPrice(), paymentController.totalRefundableBalance(id), 0.001);
+        assertThrows(IllegalStateException.class,
+                () -> bookingController.payAndModify(id, flight, "1A", amount, approved));
+        assertEquals(2, paymentController.findByReservation(id).size());
     }
 
     @Test
-    void aPartialRefundIsReportedDistinctlyFromFullyPaid() {
-        Flight flight = sb101();
-        Seat seat = freeSeatOn(flight);
-        Reservation reservation = bookingController.createBooking(custId(), flight.getId(), seat.getLabel(), "", custUserId());
-        PaymentDetails approved = new PaymentDetails(PaymentMethod.CREDIT_CARD, "Carol Customer",
-                "4111 1111 1111 1111", 12, LocalDateTime.now().getYear() + 2, "123");
-        paymentController.pay(reservation.getId(), approved);
+    void declinedUpgradeKeepsTheSeatAndRecordsTheAttempt() {
+        Reservation r = paidEconomy("UP2");
+        PaymentResult result = bookingController.payAndModify(r.getId(), r.getFlightId(), "1A",
+                upgradePrice(r), card("4000000000000002"));
+        assertEquals(PaymentResult.Outcome.DECLINED_FINAL, result.getOutcome());
+        assertEquals("FAILED", paymentController.findByReservation(r.getId()).get(0).getStatus());
+        assertEquals("12A", bookingController.findByIdOrThrow(r.getId()).getSeatLabel());
+        assertEquals(r.getTotalPrice(), paymentController.totalRefundableBalance(r.getId()), 0.001);
+    }
 
-        double paidAmount = paymentController.totalRefundableBalance(reservation.getId());
-        double halfRefund = Math.round(paidAmount / 2.0 * 100.0) / 100.0;
-        paymentController.refund(reservation.getId(), halfRefund);
+    @Test
+    void occupiedUpgradeIsRejectedBeforeCharging() {
+        Reservation r = paidEconomy("UP3");
+        double amount = upgradePrice(r);
+        bookingController.createBooking(custId(), r.getFlightId(), "1A", "FREEFLIGHT", custUserId());
+        assertThrows(IllegalStateException.class, () -> bookingController.payAndModify(
+                r.getId(), r.getFlightId(), "1A", amount, card("4111111111111111")));
+        assertEquals(1, paymentController.findByReservation(r.getId()).size());
+        assertEquals("12A", bookingController.findByIdOrThrow(r.getId()).getSeatLabel());
+    }
 
-        var payments = paymentController.findByReservation(reservation.getId());
-        assertEquals(1, payments.size());
-        assertEquals("PARTIALLY_REFUNDED", payments.get(0).getStatus(),
-                "a partial refund must not still read as PAID");
-        assertTrue(payments.get(0).getRefundedAmount() > 0);
+    @Test
+    void failedSeatWriteRollsBackApprovedCharge() throws Exception {
+        Reservation r = paidEconomy("UP4");
+        double amount = upgradePrice(r);
+        try (Statement sql = DatabaseManager.getInstance().getConnection().createStatement()) {
+            sql.execute("CREATE TEMP TRIGGER reject_move BEFORE UPDATE OF seat_label ON reservations "
+                    + "BEGIN SELECT RAISE(ABORT, 'forced seat failure'); END");
+            try {
+                RuntimeException failure = assertThrows(RuntimeException.class, () -> bookingController.payAndModify(
+                        r.getId(), r.getFlightId(), "1A", amount, card("4111111111111111")));
+                assertTrue(failure.getCause().getMessage().contains("forced seat failure"));
+            } finally {
+                sql.execute("DROP TRIGGER reject_move");
+            }
+        }
+        assertEquals(1, paymentController.findByReservation(r.getId()).size());
+        assertEquals("12A", bookingController.findByIdOrThrow(r.getId()).getSeatLabel());
+    }
 
-        paymentController.refund(reservation.getId(), paidAmount - halfRefund);
-        assertEquals("REFUNDED", paymentController.findByReservation(reservation.getId()).get(0).getStatus());
+    @Test
+    void samePriceMoveNeedsNoPayment() {
+        Reservation r = paidEconomy("UP5");
+        Reservation changed = bookingController.applyModification(r.getId(), r.getFlightId(), "12B");
+        assertEquals("12B", changed.getSeatLabel());
+        assertEquals(1, paymentController.findByReservation(r.getId()).size());
+    }
+
+    @Test
+    void changedCheckoutTotalDoesNotCreateAHold() {
+        int flight = futureFlight("REVIEW1").getId();
+        assertThrows(IllegalStateException.class,
+                () -> bookingController.createBooking(custId(), flight, "1A", "", custUserId(), 0.0));
+        assertFalse(bookingController.findTakenSeats(flight).contains("1A"));
+        assertEquals("CONFIRMED", bookingController.createBooking(custId(), flight, "1A",
+                "FREEFLIGHT", custUserId(), 0.0).getStatus());
+    }
+
+    @Test
+    void customersCanOnlyReadAndEditTheirOwnProfile() {
+        var users = new SQLiteUserDAO();
+        var customers = new SQLiteCustomerDAO();
+        var profiles = new CustomerController(customers, users);
+        Customer own = profiles.findById(custId()).orElseThrow();
+        profiles.updateProfile(own);
+        User otherUser = users.findByUsername("cust2").orElseThrow();
+        Customer other = customers.findByUserId(otherUser.getId()).orElseThrow();
+        assertThrows(AuthorizationException.class, profiles::findAll);
+        assertThrows(AuthorizationException.class, () -> profiles.findById(other.getId()));
+        assertThrows(AuthorizationException.class, () -> profiles.updateProfile(other));
+        assertThrows(AuthorizationException.class, () -> profiles.createWalkInProfile("Test", null, null, null, null));
+        Customer forged = new Customer(own.getId(), otherUser.getId(), "Wrong name", null, null, null, null, 0);
+        assertThrows(IllegalArgumentException.class, () -> profiles.updateProfile(forged));
+        assertEquals(otherUser.getFullName(), users.findById(otherUser.getId()).orElseThrow().getFullName());
+        assertEquals(own.getFullName(), profiles.findById(own.getId()).orElseThrow().getFullName());
     }
 
     @Test
@@ -293,6 +319,7 @@ class BookingFlowTest extends TestDatabaseSupport {
         double refundOnCancel = bookingController.cancelReservation(afterDowngrade.getId());
         assertEquals(remainingBalance, refundOnCancel, 0.01,
                 "cancelling after a partial refund must refund what's actually still outstanding, not $0");
+        assertEquals("REFUNDED", paymentController.findByReservation(reservation.getId()).get(0).getStatus());
         assertTrue(refundOnCancel > 0);
     }
 
@@ -382,7 +409,7 @@ class BookingFlowTest extends TestDatabaseSupport {
         assertThrows(AuthorizationException.class, () -> bookingController.findByCustomer(owner));
         assertThrows(AuthorizationException.class, bookingController::findAll);
         assertThrows(AuthorizationException.class, () -> paymentController.findByReservation(id));
-        assertThrows(AuthorizationException.class, () -> paymentController.refund(id, 1));
+        assertThrows(AuthorizationException.class, () -> paymentController.totalRefundableBalance(id));
         SessionManager.getInstance().logout();
         assertThrows(AuthorizationException.class, () -> bookingController.findByIdOrThrow(id));
         SessionManager.getInstance().login(new SQLiteUserDAO().findByUsername("agent1").orElseThrow(), null);

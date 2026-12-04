@@ -2,7 +2,6 @@ package frs.presentation.customer;
 
 import frs.business.control.BookingController;
 import frs.business.control.ModificationQuote;
-import frs.business.control.PaymentController;
 import frs.business.control.FlightSearchController;
 import frs.business.domain.Aircraft;
 import frs.business.domain.Flight;
@@ -21,7 +20,6 @@ import java.util.Optional;
 public class ModifyReservationDialog extends JDialog {
     private final BookingController bookingController;
     private final FlightSearchController flightSearchController;
-    private final PaymentController paymentController;
     private final Reservation reservation;
 
     private final JComboBox<Flight> flightCombo;
@@ -32,12 +30,11 @@ public class ModifyReservationDialog extends JDialog {
 
     public ModifyReservationDialog(Window owner, BookingController bookingController,
                                     FlightSearchController flightSearchController,
-                                    PaymentController paymentController, Reservation reservation,
+                                    Reservation reservation,
                                     Flight currentFlight) {
         super(owner, "Modify Reservation", ModalityType.APPLICATION_MODAL);
         this.bookingController = bookingController;
         this.flightSearchController = flightSearchController;
-        this.paymentController = paymentController;
         this.reservation = reservation;
         this.chosenSeatLabel = reservation.getSeatLabel();
 
@@ -166,29 +163,22 @@ public class ModifyReservationDialog extends JDialog {
             JOptionPane.showMessageDialog(this, "Choose a flight and seat first.", "Modify Reservation", JOptionPane.WARNING_MESSAGE);
             return;
         }
-        double chargedAmount = 0;
         try {
             ModificationQuote quote = bookingController.quoteModification(reservation, selected.getId(), chosenSeatLabel);
             if (quote.getFareDifference() > 0) {
-                PaymentDialog paymentDialog = PaymentDialog.forFareDifference(this, paymentController,
-                        reservation.getId(), quote.getFareDifference());
+                double difference = quote.getFareDifference();
+                PaymentDialog paymentDialog = PaymentDialog.forFareDifference(this, difference,
+                        details -> bookingController.payAndModify(reservation.getId(), selected.getId(),
+                                chosenSeatLabel, difference, details));
                 paymentDialog.setVisible(true);
-                if (!paymentDialog.wasApproved()) {
-                    return;
-                }
-                chargedAmount = quote.getFareDifference();
+                if (!paymentDialog.wasApproved()) return;
+            } else {
+                bookingController.applyModification(reservation.getId(), selected.getId(), chosenSeatLabel);
             }
-            bookingController.applyModification(reservation.getId(), selected.getId(), chosenSeatLabel);
             applied = true;
             JOptionPane.showMessageDialog(this, "Reservation updated.", "Modify Reservation", JOptionPane.INFORMATION_MESSAGE);
             dispose();
         } catch (RuntimeException ex) {
-            // The fare-difference charge above already went through (e.g. the seat was taken
-            // by someone else in the meantime, or an unexpected error struck after charging) --
-            // refund it so the customer isn't charged for a change that never actually happened.
-            if (chargedAmount > 0) {
-                paymentController.refund(reservation.getId(), chargedAmount);
-            }
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Modification failed", JOptionPane.ERROR_MESSAGE);
         }
     }

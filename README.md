@@ -65,12 +65,17 @@ Payment is simulated — no real card network is contacted.
 
 Any future expiry date and any 3–4 digit CVV are accepted.
 
-Three promotions are seeded (`WINTER25` 25% off, `LOYAL10` 10% off, `FREEFLIGHT` 100% off), but
-**only one of them is "this month's" promotion** at any time, chosen at random the first time
-the app asks — a code only resolves if it matches that selection, so which code actually works
-varies run to run. The one in effect is shown once at login (Customer role only) and as a banner
-on the Search Flights screen; booking with it at 100% off skips payment entirely and confirms
-immediately.
+The database picks one of three offers at random each calendar month. The first
+customer to sign in that month sees the popup. All customers sharing the database
+can see the same offer on Search Flights. Only the selected code works.
+
+The review total updates as you type or clear the code. The three demo offers are
+`WINTER25` (25% off), `LOYAL10` (10% off) and `FREEFLIGHT` (100% off). A zero total
+confirms the reservation without collecting payment.
+
+When a change costs more, the app saves the simulated payment and seat change in
+one SQLite transaction. A declined attempt stays in the payment history and leaves
+the booking unchanged. A failed seat update rolls back the simulated charge.
 
 ## Architecture
 

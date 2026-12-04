@@ -284,7 +284,7 @@ public class FlightSearchPanel extends JPanel {
 
         try {
             Reservation reservation = bookingController.createBooking(customerId, flight.getId(), seat.getLabel(),
-                    reviewDialog.getAppliedPromoCode(), bookedByUserId);
+                    reviewDialog.getAppliedPromoCode(), bookedByUserId, reviewDialog.getReviewedTotal());
 
             if (!"CONFIRMED".equals(reservation.getStatus())) {
                 PaymentDialog paymentDialog = PaymentDialog.forNewReservation(owner, paymentController,

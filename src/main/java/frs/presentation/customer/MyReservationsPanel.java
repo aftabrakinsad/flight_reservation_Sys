@@ -226,7 +226,7 @@ public class MyReservationsPanel extends JPanel implements Refreshable {
             return;
         }
         ModifyReservationDialog dialog = new ModifyReservationDialog(SwingUtilities.getWindowAncestor(this),
-                bookingController, flightSearchController, paymentController, reservation, currentFlight.get());
+                bookingController, flightSearchController, reservation, currentFlight.get());
         dialog.setVisible(true);
         if (dialog.wasApplied()) {
             refresh();

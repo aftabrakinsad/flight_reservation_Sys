@@ -10,14 +10,10 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.time.Year;
+import java.util.function.Function;
 
 public class PaymentDialog extends JDialog {
-    private enum Mode { NEW_RESERVATION, FARE_DIFFERENCE }
-
-    private final PaymentController paymentController;
-    private final int reservationId;
-    private final double amountDue;
-    private final Mode mode;
+    private final Function<PaymentDetails, PaymentResult> submitPayment;
 
     private final JComboBox<PaymentMethod> methodCombo = new JComboBox<>(PaymentMethod.values());
     private final JTextField cardholderField = new JTextField(18);
@@ -31,12 +27,9 @@ public class PaymentDialog extends JDialog {
 
     private boolean approved = false;
 
-    private PaymentDialog(Window owner, PaymentController paymentController, int reservationId, double amountDue, Mode mode) {
+    private PaymentDialog(Window owner, double amountDue, Function<PaymentDetails, PaymentResult> submitPayment) {
         super(owner, "Payment", ModalityType.APPLICATION_MODAL);
-        this.paymentController = paymentController;
-        this.reservationId = reservationId;
-        this.amountDue = amountDue;
-        this.mode = mode;
+        this.submitPayment = submitPayment;
 
         JPanel content = new JPanel(new BorderLayout(0, 12));
         content.setBorder(new EmptyBorder(20, 24, 16, 24));
@@ -120,9 +113,14 @@ public class PaymentDialog extends JDialog {
                 new String(cvvField.getPassword())
         );
 
-        PaymentResult result = mode == Mode.NEW_RESERVATION
-                ? paymentController.pay(reservationId, details)
-                : paymentController.chargeDifference(reservationId, amountDue, details);
+        PaymentResult result;
+        try {
+            result = submitPayment.apply(details);
+        } catch (RuntimeException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Payment failed", JOptionPane.ERROR_MESSAGE);
+            dispose();
+            return;
+        }
 
         switch (result.getOutcome()) {
             case APPROVED -> {
@@ -166,10 +164,11 @@ public class PaymentDialog extends JDialog {
     public boolean wasApproved() { return approved; }
 
     public static PaymentDialog forNewReservation(Window owner, PaymentController paymentController, int reservationId, double amountDue) {
-        return new PaymentDialog(owner, paymentController, reservationId, amountDue, Mode.NEW_RESERVATION);
+        return new PaymentDialog(owner, amountDue, details -> paymentController.pay(reservationId, details));
     }
 
-    public static PaymentDialog forFareDifference(Window owner, PaymentController paymentController, int reservationId, double amountDue) {
-        return new PaymentDialog(owner, paymentController, reservationId, amountDue, Mode.FARE_DIFFERENCE);
+    public static PaymentDialog forFareDifference(Window owner, double amountDue,
+                                                  Function<PaymentDetails, PaymentResult> payAndModify) {
+        return new PaymentDialog(owner, amountDue, payAndModify);
     }
 }
