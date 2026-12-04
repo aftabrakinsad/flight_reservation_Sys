@@ -143,6 +143,118 @@ class AdminManagementTest extends TestDatabaseSupport {
         assertEquals("EXPIRED", bookingController.findByIdOrThrow(pending.getId()).getStatus());
     }
 
+    private Flight scheduled(String number) {
+        LocalDateTime dep = LocalDateTime.now().plusDays(10);
+        return flightController.addFlight(number, "Test Air", "YYC", "YYZ", dep, dep.plusHours(3),
+                aircraftController.findAll().get(0).getId(), 200);
+    }
+
+    private Flight edit(Flight f, String destination, LocalDateTime departure, double price) {
+        return new Flight(f.getId(), f.getFlightNumber(), f.getAirline(), f.getOrigin(), destination,
+                departure, departure.plusHours(3), f.getAircraftId(), price, f.getStatus(), f.getSeatsAvailable());
+    }
+
+    private Reservation hold(Flight f) {
+        int user = new SQLiteUserDAO().findByUsername("cust1").orElseThrow().getId();
+        int customer = new SQLiteCustomerDAO().findByUserId(user).orElseThrow().getId();
+        return bookingController.createBooking(customer, f.getId(), "1A", "", user);
+    }
+
+    private void pay(Reservation r) {
+        paymentController.pay(r.getId(), new PaymentDetails(PaymentMethod.CREDIT_CARD, "Test Customer",
+                "4111111111111111", 12, LocalDateTime.now().getYear() + 2, "123"));
+        assertEquals("CONFIRMED", bookingController.findByIdOrThrow(r.getId()).getStatus());
+    }
+
+    @Test
+    void elapsedAndDepartedFlightsKeepPaidHistoryEvenWithStaleSelection() {
+        Flight f = scheduled("HIST1");
+        Reservation r = hold(f);
+        pay(r);
+        SQLiteFlightDAO flights = new SQLiteFlightDAO();
+        flights.update(edit(f, "YYZ", LocalDateTime.now().minusDays(1), 200));
+        assertThrows(IllegalStateException.class, () -> flightController.cancelFlight(f));
+        assertThrows(IllegalStateException.class, () -> flightController.updateFlight(f));
+        flights.markDeparted(LocalDateTime.now());
+        assertThrows(IllegalStateException.class, () -> flightController.cancelFlight(f));
+        assertThrows(IllegalStateException.class, () -> flightController.updateFlight(f));
+        assertEquals(Flight.Status.DEPARTED, flights.findById(f.getId()).orElseThrow().getStatus());
+        assertEquals("CONFIRMED", bookingController.findByIdOrThrow(r.getId()).getStatus());
+        assertEquals(r.getTotalPrice(), paymentController.totalRefundableBalance(r.getId()), 0.001);
+    }
+
+    @Test
+    void bookedRouteIsProtectedDuringHoldAfterPaymentAndAfterCancellation() {
+        Flight f = scheduled("HIST2");
+        Reservation r = hold(f);
+        Flight reroute = edit(f, "YVR", f.getDepartureDateTime(), 200);
+        assertThrows(IllegalStateException.class, () -> flightController.updateFlight(reroute));
+        pay(r);
+        assertThrows(IllegalStateException.class, () -> flightController.updateFlight(reroute));
+        bookingController.cancelReservation(r.getId());
+        assertThrows(IllegalStateException.class, () -> flightController.updateFlight(reroute));
+        assertEquals("YYZ", new SQLiteFlightDAO().findById(f.getId()).orElseThrow().getDestination());
+    }
+
+    @Test
+    void cancellationUsesLatestFlightAndCannotBeRepeatedOrUndoneByAnEdit() {
+        Flight f = scheduled("HIST3");
+        flightController.updateFlight(edit(f, "YYZ", f.getDepartureDateTime(), 120));
+        Flight bypass = edit(f, "YYZ", f.getDepartureDateTime(), 120);
+        bypass.setStatus(Flight.Status.CANCELLED);
+        assertThrows(IllegalStateException.class, () -> flightController.updateFlight(bypass));
+        flightController.cancelFlight(f);
+        assertThrows(IllegalStateException.class, () -> flightController.cancelFlight(f));
+        assertThrows(IllegalStateException.class, () -> flightController.updateFlight(f));
+        Flight stored = new SQLiteFlightDAO().findById(f.getId()).orElseThrow();
+        assertEquals(120, stored.getPrice());
+        assertEquals(Flight.Status.CANCELLED, stored.getStatus());
+    }
+
+    @Test
+    void unchangedSeatCannotRepriceAfterEitherAFareCutOrIncrease() {
+        Flight f = scheduled("HIST4");
+        Reservation r = hold(f);
+        pay(r);
+        for (double price : new double[]{100, 300}) {
+            flightController.updateFlight(edit(f, "YYZ", f.getDepartureDateTime(), price));
+            assertThrows(IllegalStateException.class, () -> bookingController.quoteModification(r, f.getId(), "1a"));
+            assertThrows(IllegalStateException.class, () -> bookingController.applyModification(r.getId(), f.getId(), "1A"));
+            assertEquals(r.getTotalPrice(), bookingController.findByIdOrThrow(r.getId()).getTotalPrice());
+            assertEquals(r.getTotalPrice(), paymentController.totalRefundableBalance(r.getId()), 0.001);
+            assertEquals(1, paymentController.findByReservation(r.getId()).size());
+        }
+    }
+
+    @Test
+    void rejectPastSchedulesAndInvalidMoneyButAcceptOneCent() {
+        Flight f = scheduled("HIST5");
+        LocalDateTime dep = f.getDepartureDateTime();
+        LocalDateTime past = LocalDateTime.now().minusHours(1);
+        assertThrows(IllegalArgumentException.class, () -> flightController.addFlight("OLD", "Test Air",
+                "YYC", "YYZ", past, dep, f.getAircraftId(), 100));
+        for (double price : new double[]{0, -1, 0.001, 12.345, Double.NaN, Double.POSITIVE_INFINITY, 1_000_000}) {
+            assertThrows(IllegalArgumentException.class, () -> flightController.addFlight("BAD", "Test Air",
+                    "YYC", "YYZ", dep, dep.plusHours(3), f.getAircraftId(), price));
+            assertThrows(IllegalArgumentException.class, () -> flightController.updateFlight(edit(f, "YYZ", dep, price)));
+        }
+        flightController.updateFlight(edit(f, "YYZ", dep, 0.01));
+        assertEquals("PENDING_PAYMENT", hold(f).getStatus());
+    }
+
+    @Test
+    void demoTicketsHaveOneMatchingPaymentEvenAfterReseeding() {
+        frs.data.db.DataSeeder.seedIfEmpty();
+        Flight demo = flightController.findAll().stream().filter(f -> f.getFlightNumber().equals("SB150"))
+                .findFirst().orElseThrow();
+        var tickets = new SQLiteReservationDAO().findByFlight(demo.getId());
+        assertFalse(tickets.isEmpty());
+        for (Reservation r : tickets) {
+            assertEquals(1, paymentController.findByReservation(r.getId()).size());
+            assertEquals(r.getTotalPrice(), paymentController.totalRefundableBalance(r.getId()), 0.001);
+        }
+    }
+
     @Test
     void controllersRejectInvalidInputEvenWhenNoDialogIsInvolved() {
         // These are the exact checks FlightFormDialog/AircraftFormDialog/AirportFormDialog
@@ -234,19 +346,23 @@ class AdminManagementTest extends TestDatabaseSupport {
     }
 
     @Test
-    void editingALinkedCustomersNameAlsoUpdatesTheUserRecord() {
+    void editingLinkedContactDetailsAlsoUpdatesTheUserRecord() {
         User user = new SQLiteUserDAO().findByUsername("cust1").orElseThrow();
         Customer customer = new SQLiteCustomerDAO().findByUserId(user.getId()).orElseThrow();
         String originalName = customer.getFullName();
+        String originalEmail = customer.getEmail();
         try {
             customer.setFullName("Renamed Customer");
+            customer.setEmail("renamed@example.org");
             customerController.updateProfile(customer);
 
+            assertEquals("renamed@example.org", new SQLiteUserDAO().findById(user.getId()).orElseThrow().getEmail());
             assertEquals("Renamed Customer", customerController.findById(customer.getId()).orElseThrow().getFullName());
             assertEquals("Renamed Customer", new SQLiteUserDAO().findById(user.getId()).orElseThrow().getFullName(),
                     "editing a linked customer's name must also update the users table, not just customers");
         } finally {
             customer.setFullName(originalName);
+            customer.setEmail(originalEmail);
             customerController.updateProfile(customer);
         }
     }
