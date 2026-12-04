@@ -83,7 +83,7 @@ public final class DatabaseManager {
             }
             if (!hasRowsColumn) {
                 throw new RuntimeException("Database schema is out of date (missing aircraft.rows). " +
-                        "Delete " + dbPath + " and relaunch to recreate it with the current schema.");
+                        backupAdvice(dbPath));
             }
         }
         // PRAGMA table_info doesn't expose CHECK constraints, so check the table's own stored
@@ -97,8 +97,13 @@ public final class DatabaseManager {
             String createTableSql = rs.next() ? rs.getString("sql") : "";
             if (!createTableSql.contains("PARTIALLY_REFUNDED")) {
                 throw new RuntimeException("Database schema is out of date (payments.status doesn't allow " +
-                        "PARTIALLY_REFUNDED). Delete " + dbPath + " and relaunch to recreate it with the current schema.");
+                        "PARTIALLY_REFUNDED). " + backupAdvice(dbPath));
             }
         }
+    }
+
+    private static String backupAdvice(Path dbPath) {
+        return "Close SkyBook and back up " + dbPath.getParent()
+                + ". To start fresh, rename that folder and relaunch. Keep the original for its bookings.";
     }
 }
