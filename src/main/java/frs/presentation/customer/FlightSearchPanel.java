@@ -126,7 +126,10 @@ public class FlightSearchPanel extends JPanel {
         resultsTable.setFont(Theme.FONT_LABEL);
         resultsTable.setFillsViewportHeight(true);
         resultsTable.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
-        ListSelectionListener updateBookButtonState = e -> bookButton.setEnabled(resultsTable.getSelectedRow() >= 0);
+        ListSelectionListener updateBookButtonState = e -> {
+            int row = resultsTable.getSelectedRow();
+            bookButton.setEnabled(row >= 0 && row < currentResults.size() && currentResults.get(row).hasAnySeatsAvailable());
+        };
         resultsTable.getSelectionModel().addListSelectionListener(updateBookButtonState);
 
         JPanel centerPanel = new JPanel(new BorderLayout());
@@ -239,7 +242,7 @@ public class FlightSearchPanel extends JPanel {
                     formatAirport(flight.getDestination()),
                     flight.getDepartureDateTime().format(DateTimeUtil.DISPLAY_FORMAT),
                     flight.getArrivalDateTime().format(DateTimeUtil.DISPLAY_FORMAT),
-                    flight.getSeatsAvailable(),
+                    flight.hasAnySeatsAvailable() ? flight.getSeatsAvailable() : "Sold out",
                     String.format("$%.2f", flight.getPrice())
             });
         }
