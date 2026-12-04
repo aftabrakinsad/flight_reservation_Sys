@@ -71,7 +71,7 @@ public class SQLiteAirportDAO implements AirportDAO {
             ps.setString(1, code);
             ps.executeUpdate();
         } catch (SQLException e) {
-            throw new RuntimeException("Cannot delete airport: it is used by existing flights", e);
+            throw new RuntimeException("Cannot delete airport: it is used by existing flights or routes", e);
         }
     }
 

@@ -1,0 +1,98 @@
+SKYBOOK FLIGHT RESERVATION SYSTEM - HOW TO RUN
+ENSF 614 Term Project
+
+REQUIREMENTS
+------------
+Java 17 or later. To check, open a terminal and run:
+
+    java -version
+
+The first line must show version 17 or higher. Java 8 or 11 cannot run this application.
+
+
+RUN THE APPLICATION IN WINDOWS COMMAND PROMPT (CMD)
+---------------------------------------------------
+1. Unzip ENSF614_Implementation.zip.
+2. Press Windows + R, type cmd, and press Enter.
+3. Go to the folder that contains flight-reservation-system.jar. Keep the quotes,
+   and replace the path with your own:
+
+    cd /d "C:\Users\<your name>\Downloads\ENSF614_Implementation"
+
+4. Run the application:
+
+    java -jar flight-reservation-system.jar
+
+   If an older Java is your default, run it with Java 17 directly, for example:
+
+    "C:\Program Files\Java\jdk-17\bin\java" -jar flight-reservation-system.jar
+
+5. To stop it, close the application window.
+
+On Mac or Linux, open a terminal in the same folder and run:
+
+    java -jar flight-reservation-system.jar
+
+Nothing else needs to be installed. The database is created automatically.
+
+
+LOG IN
+------
+Role                    Username    Password
+Customer                cust1       cust123
+Customer                cust2       cust123
+Customer                cust3       cust123
+Flight agent            agent1      agent123
+Flight agent            agent2      agent123
+System administrator    admin       admin123
+
+New customers can click "New customer? Create an account" on the login screen.
+
+
+TEST CARDS (payment is simulated)
+---------------------------------
+4111 1111 1111 1111     Approved
+4000 0000 0000 0002     Declined (three declines on one booking release the seat)
+
+Use any expiry date that has not passed and any 3 or 4 digit CVV.
+
+
+THIS MONTH'S PROMOTION CODE
+---------------------------
+One promotion is picked at random each month. Its code is shown once when a
+customer first signs in that month, and always in the yellow bar at the top of
+Search Flights. Type it on the booking review screen and press "Apply code".
+
+
+BOOK A FLIGHT
+-------------
+1. Log in as cust1.
+2. On Search Flights, select a flight, then press "Book Selected Flight".
+3. Pick a seat and confirm it.
+4. Optional: enter this month's promotion code and press "Apply code".
+5. Press "Continue to payment", enter a test card, and press "Pay".
+6. See the booking on the My Reservations tab.
+
+
+WHERE THE DATABASE IS
+---------------------
+The application uses SQLite. The database is one file in your home folder:
+
+    Windows:      C:\Users\<your name>\.flight-reservation-system\flightres.db
+    Mac / Linux:  ~/.flight-reservation-system/flightres.db
+
+It is created the first time the application runs, with demo accounts, flights,
+aircraft, airports, routes and promotions. To start again, close the application
+and delete that file.
+
+
+BUILD FROM SOURCE AND RUN THE TESTS (optional)
+----------------------------------------------
+You need JDK 17 or later and Maven. In the folder that contains pom.xml:
+
+    mvn clean package
+
+This runs the 34 automated tests and creates target\flight-reservation-system.jar.
+To run only the tests:
+
+    mvn test

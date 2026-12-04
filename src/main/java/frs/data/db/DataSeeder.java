@@ -39,7 +39,24 @@ public final class DataSeeder {
         seedUsersIfEmpty();
         seedAirportsIfEmpty();
         seedFlightsIfEmpty();
+        seedRoutesIfEmpty();
         seedPromotionsIfEmpty();
+    }
+
+    /**
+     * Gives every airport pair that already has flights a route. Runs on any database
+     * without routes, so one created before routes existed is upgraded on its next launch.
+     */
+    private static void seedRoutesIfEmpty() {
+        if (!isTableEmpty("routes")) {
+            return;
+        }
+        try (Statement st = DatabaseManager.getInstance().getConnection().createStatement()) {
+            st.executeUpdate("INSERT INTO routes (origin, destination) "
+                    + "SELECT DISTINCT origin, destination FROM flights WHERE origin <> destination");
+        } catch (SQLException e) {
+            throw new RuntimeException("Failed to seed routes", e);
+        }
     }
 
     private static void seedAirportsIfEmpty() {

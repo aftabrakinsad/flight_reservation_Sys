@@ -9,6 +9,7 @@ import frs.business.control.FlightManagementController;
 import frs.business.control.FlightSearchController;
 import frs.business.control.PaymentController;
 import frs.business.control.PromotionController;
+import frs.business.control.RouteController;
 import frs.business.domain.Promotion;
 import frs.business.domain.Role;
 import frs.business.domain.User;
@@ -41,12 +42,13 @@ public class MainFrame extends JFrame {
     private final FlightManagementController flightManagementController;
     private final AircraftController aircraftController;
     private final AirportController airportController;
+    private final RouteController routeController;
 
     public MainFrame(AuthController authController, FlightSearchController flightSearchController,
                       BookingController bookingController, PaymentController paymentController,
                       PromotionController promotionController, CustomerController customerController,
                       FlightManagementController flightManagementController, AircraftController aircraftController,
-                      AirportController airportController) {
+                      AirportController airportController, RouteController routeController) {
         super("Flight Reservation System");
         this.authController = authController;
         this.flightSearchController = flightSearchController;
@@ -56,6 +58,7 @@ public class MainFrame extends JFrame {
         this.customerController = customerController;
         this.flightManagementController = flightManagementController;
         this.aircraftController = aircraftController;
+        this.routeController = routeController;
         this.airportController = airportController;
 
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -79,7 +82,7 @@ public class MainFrame extends JFrame {
                     paymentController, promotionController, customerController, flightManagementController,
                     airportController, this::onLogout);
             case ADMIN -> new AdminDashboard(user, authController, flightManagementController, aircraftController,
-                    airportController, this::onLogout);
+                    airportController, routeController, this::onLogout);
         };
         appContainer.add(dashboard, BorderLayout.CENTER);
         appContainer.revalidate();

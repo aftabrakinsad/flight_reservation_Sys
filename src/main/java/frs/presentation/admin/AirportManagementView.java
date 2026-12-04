@@ -114,7 +114,7 @@ public class AirportManagementView extends JPanel implements Refreshable {
             airportController.removeAirport(selected.getCode());
             refresh();
         } catch (RuntimeException ex) {
-            JOptionPane.showMessageDialog(this, "Cannot remove this airport: it is used by existing flights.",
+            JOptionPane.showMessageDialog(this, "Cannot remove this airport: it is used by existing flights or routes.",
                     "Remove airport failed", JOptionPane.ERROR_MESSAGE);
         }
     }

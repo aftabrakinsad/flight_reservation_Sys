@@ -24,6 +24,7 @@ import frs.data.dao.SQLiteFlightDAO;
 import frs.data.dao.SQLitePaymentDAO;
 import frs.data.dao.SQLitePromotionDAO;
 import frs.data.dao.SQLiteReservationDAO;
+import frs.data.dao.SQLiteRouteDAO;
 import frs.data.dao.SQLiteUserDAO;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -53,7 +54,8 @@ class AdminManagementTest extends TestDatabaseSupport {
     private final BookingController bookingController = new BookingController(new SQLiteReservationDAO(),
             new SQLiteFlightDAO(), new SQLiteAircraftDAO(), promotionController, paymentController);
     private final FlightManagementController flightController = new FlightManagementController(
-            new SQLiteFlightDAO(), new SQLiteAircraftDAO(), new SQLiteReservationDAO(), bookingController);
+            new SQLiteFlightDAO(), new SQLiteAircraftDAO(), new SQLiteReservationDAO(), new SQLiteRouteDAO(),
+            bookingController);
     private final AircraftController aircraftController =
             new AircraftController(new SQLiteAircraftDAO(), new SQLiteFlightDAO(), new SQLiteReservationDAO());
     private final AirportController airportController = new AirportController(new SQLiteAirportDAO());
