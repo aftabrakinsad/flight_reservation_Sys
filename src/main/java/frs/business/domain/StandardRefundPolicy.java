@@ -1,14 +1,14 @@
 package frs.business.domain;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 
 /** Full refund if cancelled at least 24h before departure, otherwise half. */
 public class StandardRefundPolicy implements RefundPolicy {
     @Override
     public double refundableAmount(Flight flight, double amountPaid, LocalDateTime now) {
-        boolean atLeast24hOut = Duration.between(now, flight.getDepartureDateTime()).toHours() >= 24;
-        double rate = atLeast24hOut ? 1.0 : 0.5;
-        return Math.round(amountPaid * rate * 100.0) / 100.0;
+        long cents = Math.round(amountPaid * 100);
+        boolean full = !flight.getDepartureDateTime().isBefore(now.plusHours(24));
+        // Round a half cent up, including amounts that doubles represent just below the tie.
+        return (full ? cents : (cents + 1) / 2) / 100.0;
     }
 }
