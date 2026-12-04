@@ -7,15 +7,12 @@ import frs.business.domain.Seat;
 import frs.presentation.common.Theme;
 
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 
-/**
- * A real dialog, not JOptionPane: the promo-code "Apply code" button needs to
- * live-recompute the Fare/Discount/Tax/Total labels and flip the primary
- * button's text in place, which JOptionPane's fixed button model can't do
- * without closing and reopening (losing focus/state) on every code attempt.
- */
+/** Review the current fare as the customer edits the promotion code. */
 public class BookingReviewDialog extends JDialog {
     private final BookingController bookingController;
     private final Flight flight;
@@ -65,12 +62,19 @@ public class BookingReviewDialog extends JDialog {
         form.add(new JLabel("Promo code:"), gbc);
         JPanel promoRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         promoRow.setOpaque(false);
+        promoField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { refreshQuote(promoField.getText()); }
+            @Override public void removeUpdate(DocumentEvent e) { refreshQuote(promoField.getText()); }
+            @Override public void changedUpdate(DocumentEvent e) { refreshQuote(promoField.getText()); }
+        });
         JButton applyCodeButton = new JButton("Apply code");
         applyCodeButton.putClientProperty("JButton.buttonType", "roundRect");
-        applyCodeButton.addActionListener(e -> refreshQuote(promoField.getText()));
+        applyCodeButton.addActionListener(e -> {
+            refreshQuote(promoField.getText());
+            primaryButton.requestFocusInWindow();
+        });
         promoRow.add(promoField);
         promoRow.add(applyCodeButton);
-        gbc.gridx = 1;
         form.add(promoRow, gbc);
         row++;
         gbc.gridx = 1; gbc.gridy = row;
@@ -84,7 +88,6 @@ public class BookingReviewDialog extends JDialog {
         primaryButton.setForeground(Color.WHITE);
         primaryButton.addActionListener(e -> {
             confirmed = true;
-            appliedPromoCode = promoField.getText();
             dispose();
         });
         JButton cancelButton = new JButton("Cancel");
@@ -114,6 +117,7 @@ public class BookingReviewDialog extends JDialog {
 
     private void refreshQuote(String promoCode) {
         PromoQuote quote = bookingController.quote(flight, seat, promoCode);
+        appliedPromoCode = quote.getAppliedPromotion() == null ? "" : quote.getAppliedPromotion().getCode();
         fareLabel.setText(String.format("$%.2f", quote.getPriceQuote().getBaseFare()));
         discountLabel.setText(String.format("-$%.2f", quote.getPriceQuote().getDiscount()));
         taxLabel.setText(String.format("$%.2f", quote.getPriceQuote().getTax()));
@@ -131,6 +135,7 @@ public class BookingReviewDialog extends JDialog {
         primaryButton.setText(currentTotal <= 0.0 ? "Confirm booking" : "Continue to payment");
     }
 
+    public double getReviewedTotal() { return currentTotal; }
     public boolean isConfirmed() { return confirmed; }
     public String getAppliedPromoCode() { return appliedPromoCode; }
 }
