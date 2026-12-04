@@ -80,28 +80,20 @@ public class PaymentController {
         });
     }
 
-    /**
-     * Called by the UI before attempting a modification that costs more, not from within
-     * BookingController.applyModification's own transaction -- the two are separate calls, so
-     * if applyModification subsequently fails (e.g. the seat was taken in the meantime), the
-     * caller is responsible for refunding this charge (see ModifyReservationDialog.onApplyChange).
-     */
-    public PaymentResult chargeDifference(int reservationId, double amount, PaymentDetails details) {
-        requireReservation(reservationId);
+    // BookingController owns the transaction and calculates the amount from the current fare.
+    PaymentResult chargeDifference(int reservationId, double amount, PaymentDetails details) {
         List<String> errors = details.validate();
         if (!errors.isEmpty()) {
             return PaymentResult.clientError(errors);
         }
-        return TransactionManager.inTransaction(() -> {
-            GatewayResponse gateway = SimulatedGateway.charge(details, amount);
-            Payment payment = paymentDAO.insert(reservationId, amount, details.getMethod(), details.maskedLast4(),
-                    gateway.isApproved() ? "PAID" : "FAILED", gateway.getFailureReason(), gateway.getTransactionRef());
-            return gateway.isApproved() ? PaymentResult.approved(payment) : PaymentResult.declinedFinal(payment);
-        });
+        GatewayResponse gateway = SimulatedGateway.charge(details, amount);
+        Payment payment = paymentDAO.insert(reservationId, amount, details.getMethod(), details.maskedLast4(),
+                gateway.isApproved() ? "PAID" : "FAILED", gateway.getFailureReason(), gateway.getTransactionRef());
+        return gateway.isApproved() ? PaymentResult.approved(payment) : PaymentResult.declinedFinal(payment);
     }
 
     /** Refunds the newest PAID/PARTIALLY_REFUNDED payment(s) first, capping each at its own remaining balance. */
-    public double refund(int reservationId, double requestedAmount) {
+    double refund(int reservationId, double requestedAmount) {
         requireReservation(reservationId);
         List<Payment> payments = paymentDAO.findByReservationId(reservationId);
         double remaining = requestedAmount;

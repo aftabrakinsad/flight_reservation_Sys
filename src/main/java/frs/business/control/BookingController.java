@@ -63,6 +63,11 @@ public class BookingController {
 
     /** Re-validates everything fresh, inside a transaction, independent of what a preview dialog showed. */
     public Reservation createBooking(int customerId, int flightId, String seatLabel, String promoCode, Integer createdByUserId) {
+        return createBooking(customerId, flightId, seatLabel, promoCode, createdByUserId, null);
+    }
+
+    public Reservation createBooking(int customerId, int flightId, String seatLabel, String promoCode,
+                                     Integer createdByUserId, Double reviewedTotal) {
         AccessControl.requireCustomerAccess(customerId);
         int actorId = AccessControl.requireUser().getId();
         if (createdByUserId != null && createdByUserId != actorId) {
@@ -87,6 +92,9 @@ public class BookingController {
 
             Promotion promotion = promotionController.resolveCode(promoCode).orElse(null);
             PriceQuote freshQuote = promotionController.pricingFor(promotion).price(flight, seat);
+            if (reviewedTotal != null && Double.compare(reviewedTotal, freshQuote.getTotal()) != 0) {
+                throw new IllegalStateException("The fare or promotion changed. Please review the new total.");
+            }
             String code = ConfirmationCodeGenerator.generate();
             Reservation reservation = reservationDAO.insert(code, customerId, flightId, seat.getLabel(), seat.getSeatClass(),
                     promotion == null ? null : promotion.getId(), freshQuote.getTotal(), actorId);
@@ -155,19 +163,42 @@ public class BookingController {
         return new Change(seat, new ModificationQuote(newQuote, fareDifference));
     }
 
-    /** Recheck the quote inside the transaction after the payment dialog closes. */
     public Reservation applyModification(int reservationId, int newFlightId, String newSeatLabel) {
         return TransactionManager.inTransaction(() -> {
             Change change = prepareChange(requireReservation(reservationId), newFlightId, newSeatLabel);
-            ModificationQuote quote = change.quote();
-            if (quote.getFareDifference() < 0) {
-                paymentController.refund(reservationId, -quote.getFareDifference());
+            double difference = change.quote().getFareDifference();
+            if (difference > 0) {
+                throw new IllegalStateException("Payment is required before this change can be applied.");
             }
-            Seat seat = change.seat();
-            reservationDAO.updateSeatAndFlight(reservationId, newFlightId, seat.getLabel(),
-                    seat.getSeatClass(), quote.getNewQuote().getTotal());
+            if (difference < 0) {
+                paymentController.refund(reservationId, -difference);
+            }
+            saveChange(reservationId, newFlightId, change);
             return requireReservation(reservationId);
         });
+    }
+
+    /** A declined attempt stays in the audit trail. A failed seat update rolls back the simulated charge. */
+    public PaymentResult payAndModify(int reservationId, int newFlightId, String newSeatLabel,
+                                      double reviewedDifference, PaymentDetails details) {
+        return TransactionManager.inTransaction(() -> {
+            Change change = prepareChange(requireReservation(reservationId), newFlightId, newSeatLabel);
+            double difference = change.quote().getFareDifference();
+            if (difference <= 0 || Double.compare(difference, reviewedDifference) != 0) {
+                throw new IllegalStateException("The fare difference changed. Please review the change again.");
+            }
+            PaymentResult result = paymentController.chargeDifference(reservationId, difference, details);
+            if (result.getOutcome() == PaymentResult.Outcome.APPROVED) {
+                saveChange(reservationId, newFlightId, change);
+            }
+            return result;
+        });
+    }
+
+    private void saveChange(int reservationId, int flightId, Change change) {
+        Seat seat = change.seat();
+        reservationDAO.updateSeatAndFlight(reservationId, flightId, seat.getLabel(),
+                seat.getSeatClass(), change.quote().getNewQuote().getTotal());
     }
 
     public double previewCancellation(Reservation reservation) {
