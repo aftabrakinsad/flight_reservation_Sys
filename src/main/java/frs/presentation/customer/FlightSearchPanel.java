@@ -6,6 +6,7 @@ import frs.business.control.FlightSearchController;
 import frs.business.control.PaymentController;
 import frs.business.control.PromotionController;
 import frs.presentation.common.DepartureRefresh;
+import frs.presentation.common.FlightTable;
 import frs.presentation.common.Refreshable;
 import frs.business.domain.Aircraft;
 import frs.business.domain.Airport;
@@ -51,7 +52,7 @@ public class FlightSearchPanel extends JPanel implements Refreshable {
     private final int bookedByUserId;
     private final Map<String, Airport> airportsByCode = new HashMap<>();
     private final DefaultTableModel tableModel;
-    private final JTable resultsTable;
+    private final FlightTable resultsTable;
     private final JLabel statusLabel = new JLabel(" ");
     private final JLabel banner = new JLabel();
     private final java.util.function.Consumer<Promotion> offerListener = this::showOffer;
@@ -125,11 +126,7 @@ public class FlightSearchPanel extends JPanel implements Refreshable {
             @Override
             public boolean isCellEditable(int row, int column) { return false; }
         };
-        resultsTable = new JTable(tableModel);
-        resultsTable.setRowHeight(26);
-        resultsTable.getTableHeader().setFont(Theme.FONT_LABEL.deriveFont(Font.BOLD));
-        resultsTable.setFont(Theme.FONT_LABEL);
-        resultsTable.setFillsViewportHeight(true);
+        resultsTable = new FlightTable(tableModel);
         resultsTable.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
         ListSelectionListener updateBookButtonState = e -> {
             int row = resultsTable.getSelectedRow();
@@ -266,6 +263,7 @@ public class FlightSearchPanel extends JPanel implements Refreshable {
                     String.format("$%.2f", flight.getPrice())
             });
         }
+        resultsTable.fitColumns();
         statusLabel.setText(flights.isEmpty()
                 ? "No flights match your search."
                 : "Showing " + flights.size() + " flight" + (flights.size() == 1 ? "" : "s") + ".");

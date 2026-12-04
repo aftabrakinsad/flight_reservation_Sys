@@ -8,6 +8,7 @@ import frs.business.domain.Airport;
 import frs.business.domain.Flight;
 import frs.business.domain.Payment;
 import frs.business.domain.Reservation;
+import frs.presentation.common.FlightTable;
 import frs.presentation.common.Refreshable;
 import frs.presentation.common.Theme;
 import frs.util.DateTimeUtil;
@@ -34,7 +35,7 @@ public class MyReservationsPanel extends JPanel implements Refreshable {
     private final Map<String, Airport> airportsByCode = new HashMap<>();
 
     private final DefaultTableModel tableModel;
-    private final JTable table;
+    private final FlightTable table;
     private final JLabel statusLabel = new JLabel(" ");
     private final JButton confirmationButton = new JButton("Confirmation");
     private final JButton paymentsButton = new JButton("Payments");
@@ -58,11 +59,7 @@ public class MyReservationsPanel extends JPanel implements Refreshable {
         tableModel = new DefaultTableModel(COLUMNS, 0) {
             @Override public boolean isCellEditable(int row, int col) { return false; }
         };
-        table = new JTable(tableModel);
-        table.setRowHeight(26);
-        table.getTableHeader().setFont(Theme.FONT_LABEL.deriveFont(Font.BOLD));
-        table.setFont(Theme.FONT_LABEL);
-        table.setFillsViewportHeight(true);
+        table = new FlightTable(tableModel);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getSelectionModel().addListSelectionListener(e -> updateButtonStates());
 
@@ -117,6 +114,7 @@ public class MyReservationsPanel extends JPanel implements Refreshable {
                     String.format("$%.2f", r.getTotalPrice()), r.getStatus()
             });
         }
+        table.fitColumns();
         statusLabel.setText(currentReservations.isEmpty()
                 ? "You have no reservations yet."
                 : currentReservations.size() + " reservation" + (currentReservations.size() == 1 ? "" : "s") + ".");

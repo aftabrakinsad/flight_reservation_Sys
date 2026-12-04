@@ -6,6 +6,7 @@ import frs.business.domain.Airport;
 import frs.business.domain.Flight;
 import frs.presentation.common.ObjectTableModel;
 import frs.presentation.common.DepartureRefresh;
+import frs.presentation.common.FlightTable;
 import frs.presentation.common.Refreshable;
 import frs.presentation.common.Theme;
 import frs.util.DateTimeUtil;
@@ -22,6 +23,7 @@ public class ScheduleView extends JPanel implements Refreshable {
     private final DepartureRefresh departures = new DepartureRefresh(this, this::refresh);
     private final FlightManagementController flightController;
     private final AirportController airportController;
+    private final FlightTable table;
     private final ObjectTableModel<Flight> tableModel;
     private final Map<String, Airport> airportsByCode = new HashMap<>();
 
@@ -42,11 +44,7 @@ public class ScheduleView extends JPanel implements Refreshable {
         columns.put("Seats left", Flight::getSeatsAvailable);
         columns.put("Status", Flight::getStatus);
         tableModel = new ObjectTableModel<>(columns);
-        JTable table = new JTable(tableModel);
-        table.setRowHeight(26);
-        table.getTableHeader().setFont(Theme.FONT_LABEL.deriveFont(Font.BOLD));
-        table.setFont(Theme.FONT_LABEL);
-        table.setFillsViewportHeight(true);
+        table = new FlightTable(tableModel);
 
         add(new JScrollPane(table), BorderLayout.CENTER);
         refresh();
@@ -64,5 +62,6 @@ public class ScheduleView extends JPanel implements Refreshable {
         var flights = flightController.findAll();
         departures.track(flights);
         tableModel.setRows(flights);
+        table.fitColumns();
     }
 }

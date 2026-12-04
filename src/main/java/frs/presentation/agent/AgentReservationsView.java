@@ -10,6 +10,7 @@ import frs.business.domain.Flight;
 import frs.business.domain.Payment;
 import frs.business.domain.Reservation;
 import frs.presentation.common.ObjectTableModel;
+import frs.presentation.common.FlightTable;
 import frs.presentation.common.Refreshable;
 import frs.presentation.common.Theme;
 import frs.presentation.customer.BookingConfirmationDialog;
@@ -34,11 +35,12 @@ public class AgentReservationsView extends JPanel implements Refreshable {
     private final PaymentController paymentController;
     private final CustomerController customerController;
     private final Map<String, Airport> airportsByCode = new HashMap<>();
+    private final Map<Integer, Flight> flightsById = new HashMap<>();
     private final Map<Integer, String> customerNames = new HashMap<>();
 
     private final JTextField searchField = new JTextField(20);
     private final ObjectTableModel<Reservation> tableModel;
-    private final JTable table;
+    private final FlightTable table;
     private final JButton confirmationButton = new JButton("Confirmation");
     private final JButton paymentsButton = new JButton("Payments");
     private final JButton modifyButton = new JButton("Modify");
@@ -74,11 +76,7 @@ public class AgentReservationsView extends JPanel implements Refreshable {
         columns.put("Total", r -> String.format("$%.2f", r.getTotalPrice()));
         columns.put("Status", Reservation::getStatus);
         tableModel = new ObjectTableModel<>(columns);
-        table = new JTable(tableModel);
-        table.setRowHeight(26);
-        table.getTableHeader().setFont(Theme.FONT_LABEL.deriveFont(Font.BOLD));
-        table.setFont(Theme.FONT_LABEL);
-        table.setFillsViewportHeight(true);
+        table = new FlightTable(tableModel);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getSelectionModel().addListSelectionListener(e -> updateButtonStates());
         add(new JScrollPane(table), BorderLayout.CENTER);
@@ -104,17 +102,17 @@ public class AgentReservationsView extends JPanel implements Refreshable {
     }
 
     private String flightLabel(Reservation r) {
-        return flightSearchController.getFlightDetails(r.getFlightId())
+        return Optional.ofNullable(flightsById.get(r.getFlightId()))
                 .map(f -> f.getAirline() + " " + f.getFlightNumber()).orElse("—");
     }
 
     private String routeLabel(Reservation r) {
-        return flightSearchController.getFlightDetails(r.getFlightId())
+        return Optional.ofNullable(flightsById.get(r.getFlightId()))
                 .map(f -> formatAirport(f.getOrigin()) + " -> " + formatAirport(f.getDestination())).orElse("—");
     }
 
     private String departureLabel(Reservation r) {
-        return flightSearchController.getFlightDetails(r.getFlightId())
+        return Optional.ofNullable(flightsById.get(r.getFlightId()))
                 .map(f -> f.getDepartureDateTime().format(DateTimeUtil.DISPLAY_FORMAT)).orElse("—");
     }
 
@@ -127,6 +125,8 @@ public class AgentReservationsView extends JPanel implements Refreshable {
     public void refresh() {
         airportsByCode.clear();
         flightSearchController.listAirports().forEach(a -> airportsByCode.put(a.getCode(), a));
+        flightsById.clear();
+        flightSearchController.allFlights().forEach(f -> flightsById.put(f.getId(), f));
         customerNames.clear();
         for (Customer c : customerController.findAll()) {
             customerNames.put(c.getId(), c.getFullName());
@@ -142,6 +142,7 @@ public class AgentReservationsView extends JPanel implements Refreshable {
                         || customerNames.getOrDefault(r.getCustomerId(), "").toLowerCase().contains(query))
                 .toList();
         tableModel.setRows(filtered);
+        table.fitColumns();
         updateButtonStates();
     }
 
