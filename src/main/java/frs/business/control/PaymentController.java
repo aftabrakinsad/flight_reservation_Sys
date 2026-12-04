@@ -45,6 +45,9 @@ public class PaymentController {
         }
         return TransactionManager.inTransaction(() -> {
             Reservation reservation = requireReservation(reservationId);
+            if ("EXPIRED".equals(reservation.getStatus())) {
+                return PaymentResult.holdExpired();
+            }
             if (!"PENDING_PAYMENT".equals(reservation.getStatus())) {
                 throw new IllegalStateException("This reservation is no longer awaiting payment");
             }

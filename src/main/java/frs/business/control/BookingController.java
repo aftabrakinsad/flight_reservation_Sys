@@ -122,12 +122,7 @@ public class BookingController {
 
     public boolean canModify(Reservation reservation) {
         return "CONFIRMED".equals(reservation.getStatus())
-                && flightDAO.findById(reservation.getFlightId()).filter(BookingController::isUpcoming).isPresent();
-    }
-
-    private static boolean isUpcoming(Flight flight) {
-        return flight.getStatus() == Flight.Status.SCHEDULED
-                && flight.getDepartureDateTime().isAfter(LocalDateTime.now());
+                && flightDAO.findById(reservation.getFlightId()).filter(Flight::isUpcoming).isPresent();
     }
 
     private record Change(Seat seat, ModificationQuote quote) {}
@@ -143,7 +138,7 @@ public class BookingController {
         Flight oldFlight = flightDAO.findById(reservation.getFlightId()).orElseThrow();
         Flight newFlight = flightDAO.findById(newFlightId)
                 .orElseThrow(() -> new IllegalArgumentException("Flight not found"));
-        if (!isUpcoming(oldFlight) || !isUpcoming(newFlight)) {
+        if (!oldFlight.isUpcoming() || !newFlight.isUpcoming()) {
             throw new IllegalStateException("Both flights must be scheduled and have a future departure.");
         }
         if (!oldFlight.getOrigin().equals(newFlight.getOrigin()) || !oldFlight.getDestination().equals(newFlight.getDestination())) {
@@ -153,7 +148,10 @@ public class BookingController {
         Seat seat = aircraft.findSeat(newSeatLabel)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown seat: " + newSeatLabel));
         boolean keepingSeat = newFlightId == oldFlight.getId() && seat.getLabel().equalsIgnoreCase(reservation.getSeatLabel());
-        if (!keepingSeat && reservationDAO.findTakenSeatLabels(newFlightId).contains(seat.getLabel())) {
+        if (keepingSeat) {
+            throw new IllegalStateException("Choose a different flight or seat.");
+        }
+        if (reservationDAO.findTakenSeatLabels(newFlightId).contains(seat.getLabel())) {
             throw new IllegalStateException("Seat " + seat.getLabel() + " was just taken — please pick another seat");
         }
         Promotion originalPromotion = reservation.getPromotionId() == null
@@ -164,9 +162,16 @@ public class BookingController {
     }
 
     public Reservation applyModification(int reservationId, int newFlightId, String newSeatLabel) {
+        return applyModification(reservationId, newFlightId, newSeatLabel, null);
+    }
+
+    public Reservation applyModification(int reservationId, int newFlightId, String newSeatLabel, Double reviewedDifference) {
         return TransactionManager.inTransaction(() -> {
             Change change = prepareChange(requireReservation(reservationId), newFlightId, newSeatLabel);
             double difference = change.quote().getFareDifference();
+            if (reviewedDifference != null && Double.compare(difference, reviewedDifference) != 0) {
+                throw new IllegalStateException("The fare difference changed. Please review the change again.");
+            }
             if (difference > 0) {
                 throw new IllegalStateException("Payment is required before this change can be applied.");
             }
@@ -225,9 +230,12 @@ public class BookingController {
      * affected reservation is cancelled and refunded in full regardless of the normal 24h tier,
      * and any reservation still awaiting payment has its hold released immediately.
      */
-    public List<Reservation> cancelReservationsForCancelledFlight(int flightId) {
+    List<Reservation> cancelReservationsForCancelledFlight(int flightId) {
         AccessControl.requireRole(Role.ADMIN);
         return TransactionManager.inTransaction(() -> {
+            if (flightDAO.findById(flightId).orElseThrow().getStatus() != Flight.Status.CANCELLED) {
+                throw new IllegalStateException("The flight must be cancelled before refunding its bookings.");
+            }
             List<Reservation> affected = reservationDAO.findByFlight(flightId).stream()
                     .filter(r -> "PENDING_PAYMENT".equals(r.getStatus()) || "CONFIRMED".equals(r.getStatus()))
                     .toList();

@@ -43,13 +43,33 @@ public class FlightManagementController {
         AccessControl.requireRole(Role.ADMIN);
         validate(flight.getFlightNumber(), flight.getAirline(), flight.getOrigin(), flight.getDestination(),
                 flight.getDepartureDateTime(), flight.getArrivalDateTime(), flight.getPrice());
-        requireNoStrandedBookings(flight);
-        flightDAO.update(flight);
+        TransactionManager.inTransaction(() -> {
+            Flight stored = requireUpcoming(flight.getId());
+            if (flight.getStatus() != stored.getStatus()) {
+                throw new IllegalStateException("Use Cancel flight to cancel a scheduled flight.");
+            }
+            List<Reservation> bookings = reservationDAO.findByFlight(flight.getId());
+            if (!bookings.isEmpty() && (!stored.getOrigin().equals(flight.getOrigin())
+                    || !stored.getDestination().equals(flight.getDestination()))) {
+                throw new IllegalStateException("This flight has booking history. Create a new flight for a different route.");
+            }
+            requireNoStrandedBookings(flight, bookings);
+            flightDAO.update(flight);
+        });
+    }
+
+    private Flight requireUpcoming(int id) {
+        Flight stored = flightDAO.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Flight not found."));
+        if (!stored.isUpcoming()) {
+            throw new IllegalStateException("Only future scheduled flights can be changed or cancelled.");
+        }
+        return stored;
     }
 
     /** Reassigning to a different (or reshaped) aircraft must not strand an active reservation's seat. */
-    private void requireNoStrandedBookings(Flight flight) {
-        List<Reservation> active = reservationDAO.findByFlight(flight.getId()).stream()
+    private void requireNoStrandedBookings(Flight flight, List<Reservation> bookings) {
+        List<Reservation> active = bookings.stream()
                 .filter(r -> "PENDING_PAYMENT".equals(r.getStatus()) || "CONFIRMED".equals(r.getStatus()))
                 .toList();
         if (active.isEmpty()) {
@@ -65,6 +85,9 @@ public class FlightManagementController {
     /** Enforced here, not just in FlightFormDialog, so a caller that bypasses the UI can't skip it. */
     private void validate(String flightNumber, String airline, String origin, String destination,
                            LocalDateTime departure, LocalDateTime arrival, double price) {
+        // SQLite stores whole seconds. Validate the times that will survive a reload.
+        if (departure != null) departure = departure.withNano(0);
+        if (arrival != null) arrival = arrival.withNano(0);
         if (Validation.isBlank(flightNumber)) {
             throw new IllegalArgumentException("Flight number is required.");
         }
@@ -77,9 +100,10 @@ public class FlightManagementController {
         if (departure == null || arrival == null || !arrival.isAfter(departure)) {
             throw new IllegalArgumentException("Arrival must be after departure.");
         }
-        if (price <= 0) {
-            throw new IllegalArgumentException("Price must be a positive number.");
+        if (!departure.isAfter(LocalDateTime.now())) {
+            throw new IllegalArgumentException("Choose a future departure and a later arrival.");
         }
+        Flight.requireValidPrice(price);
     }
 
     /**
@@ -90,8 +114,9 @@ public class FlightManagementController {
     public void cancelFlight(Flight flight) {
         AccessControl.requireRole(Role.ADMIN);
         TransactionManager.inTransaction(() -> {
-            flight.setStatus(Flight.Status.CANCELLED);
-            flightDAO.update(flight);
+            Flight stored = requireUpcoming(flight.getId());
+            stored.setStatus(Flight.Status.CANCELLED);
+            flightDAO.update(stored);
             bookingController.cancelReservationsForCancelledFlight(flight.getId());
         });
     }
