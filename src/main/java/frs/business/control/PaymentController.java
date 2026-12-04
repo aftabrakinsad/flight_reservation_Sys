@@ -99,20 +99,22 @@ public class PaymentController {
     double refund(int reservationId, double requestedAmount) {
         requireReservation(reservationId);
         List<Payment> payments = paymentDAO.findByReservationId(reservationId);
-        double remaining = requestedAmount;
-        double totalRefunded = 0;
+        long requested = Math.round(requestedAmount * 100);
+        long remaining = requested;
         for (Payment payment : payments) {
             if (remaining <= 0) break;
             if (!"PAID".equals(payment.getStatus()) && !"PARTIALLY_REFUNDED".equals(payment.getStatus())) continue;
-            double available = payment.getAmount() - payment.getRefundedAmount();
-            double chunk = Math.min(available, remaining);
+            long available = Math.round(payment.getAmount() * 100) - Math.round(payment.getRefundedAmount() * 100);
+            long chunk = Math.min(available, remaining);
             if (chunk <= 0) continue;
-            payment.refund(chunk);
-            paymentDAO.applyRefund(payment.getId(), chunk, payment.getStatus());
+            payment.refund(chunk / 100.0);
+            paymentDAO.applyRefund(payment.getId(), chunk / 100.0, payment.getStatus());
             remaining -= chunk;
-            totalRefunded += chunk;
         }
-        return Math.round(totalRefunded * 100.0) / 100.0;
+        if (remaining != 0) {
+            throw new IllegalStateException("The payment balance changed. Review the refund again.");
+        }
+        return requested / 100.0;
     }
 
     public List<Payment> findByReservation(int reservationId) {

@@ -1,17 +1,15 @@
 package frs.business.control;
 
-import frs.business.domain.PriceQuote;
-
-/** Fare difference (new total minus current total) for an in-progress reservation modification. */
-public class ModificationQuote {
-    private final PriceQuote newQuote;
+/** Totals only. A seat-only move retains the paid total without reconstructing historical tax. */
+public final class ModificationQuote {
+    private final double newTotal;
     private final double fareDifference;
 
-    public ModificationQuote(PriceQuote newQuote, double fareDifference) {
-        this.newQuote = newQuote;
-        this.fareDifference = fareDifference;
+    public ModificationQuote(double currentTotal, double newTotal) {
+        this.newTotal = newTotal;
+        this.fareDifference = (Math.round(newTotal * 100) - Math.round(currentTotal * 100)) / 100.0;
     }
 
-    public PriceQuote getNewQuote() { return newQuote; }
+    public double getNewTotal() { return newTotal; }
     public double getFareDifference() { return fareDifference; }
 }
