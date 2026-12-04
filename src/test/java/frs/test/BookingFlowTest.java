@@ -16,6 +16,7 @@ import frs.business.domain.Flight;
 import frs.business.domain.PaymentMethod;
 import frs.business.domain.Promotion;
 import frs.business.domain.Reservation;
+import frs.business.domain.StandardRefundPolicy;
 import frs.business.domain.Seat;
 import frs.business.domain.SeatClass;
 import frs.business.domain.User;
@@ -34,6 +35,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Statement;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -361,6 +366,72 @@ class BookingFlowTest extends TestDatabaseSupport {
                 "cancelling after a partial refund must refund what's actually still outstanding, not $0");
         assertEquals("REFUNDED", paymentController.findByReservation(reservation.getId()).get(0).getStatus());
         assertTrue(refundOnCancel > 0);
+    }
+
+    @Test
+    void monthlyDrawSurvivesRestartAndChangesMonthWithoutConsumingTheNotice() {
+        class TestClock extends Clock {
+            Instant time = Instant.parse("2040-12-31T23:59:59Z");
+            public ZoneId getZone() { return ZoneOffset.UTC; }
+            public Clock withZone(ZoneId zone) { return Clock.fixed(time, zone); }
+            public Instant instant() { return time; }
+        }
+        TestClock clock = new TestClock();
+        SQLitePromotionDAO dao = new SQLitePromotionDAO();
+        PromotionController offers = new PromotionController(dao, clock);
+        var banners = new java.util.ArrayList<Promotion>();
+        offers.addOfferListener(banners::add);
+        assertTrue(offers.refreshMonth());
+        assertFalse(dao.findMonthlyPromotion("2040-12").orElseThrow().isShown());
+        assertFalse(offers.refreshMonth());
+        PromotionController reopened = new PromotionController(dao, clock);
+        reopened.refreshMonth();
+        assertEquals(banners.get(0).getId(), reopened.checkMonthlyPromotionForNotice().orElseThrow().getId());
+        assertTrue(offers.checkMonthlyPromotionForNotice().isEmpty());
+        clock.time = clock.time.plusSeconds(1);
+        assertTrue(offers.refreshMonth());
+        assertEquals(2, banners.size());
+        assertFalse(dao.findMonthlyPromotion("2041-01").orElseThrow().isShown());
+        assertEquals(banners.get(1).getId(), offers.checkMonthlyPromotionForNotice().orElseThrow().getId());
+        assertTrue(reopened.checkMonthlyPromotionForNotice().isEmpty());
+    }
+
+    @Test
+    void halfCentRefundRoundsUpInPreviewAndPersistedPayment() {
+        Flight template = futureFlight("CENTS1");
+        LocalDateTime dep = LocalDateTime.now().plusHours(8);
+        Flight f = new SQLiteFlightDAO().insert("CENTS2", "Test Air", "YYC", "YYZ", dep,
+                dep.plusHours(3), template.getAircraftId(), 122.07);
+        Reservation ticket = bookingController.createBooking(custId(), f.getId(), "12A", "", custUserId());
+        int id = ticket.getId();
+        assertEquals(128.17, ticket.getTotalPrice());
+        paymentController.pay(id, card("4111111111111111"));
+        assertEquals(64.09, bookingController.previewCancellation(bookingController.findByIdOrThrow(id)));
+        assertEquals(64.09, bookingController.cancelReservation(id));
+        assertEquals(64.09, paymentController.findByReservation(id).get(0).getRefundedAmount());
+        assertEquals(64.08, paymentController.totalRefundableBalance(id));
+    }
+
+    @Test
+    void refundBoundaryUsesExactTimeAndWholeCents() {
+        Flight f = futureFlight("CENTS3");
+        StandardRefundPolicy policy = new StandardRefundPolicy();
+        LocalDateTime cutoff = f.getDepartureDateTime().minusHours(24);
+        assertEquals(128.17, policy.refundableAmount(f, 128.17, cutoff));
+        for (int cents = 1; cents <= 52500; cents++) {
+            assertEquals(((cents + 1) / 2) / 100.0,
+                    policy.refundableAmount(f, cents / 100.0, cutoff.plusSeconds(1)));
+        }
+    }
+
+    @Test
+    void freePromotionSurvivesSeatMoveAndCancellationWithoutPayment() {
+        Flight f = futureFlight("FREE2");
+        Reservation r = bookingController.createBooking(custId(), f.getId(), "12A", "FREEFLIGHT", custUserId());
+        Reservation moved = bookingController.applyModification(r.getId(), f.getId(), "12B", 0.0);
+        assertEquals(r.getPromotionId(), moved.getPromotionId());
+        assertEquals(0, bookingController.cancelReservation(r.getId()));
+        assertTrue(paymentController.findByReservation(r.getId()).isEmpty());
     }
 
     @Test
