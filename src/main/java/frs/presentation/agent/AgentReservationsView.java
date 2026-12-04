@@ -203,7 +203,7 @@ public class AgentReservationsView extends JPanel implements Refreshable {
         Optional<Flight> currentFlight = flightSearchController.getFlightDetails(reservation.getFlightId());
         if (currentFlight.isEmpty()) return;
         ModifyReservationDialog dialog = new ModifyReservationDialog(SwingUtilities.getWindowAncestor(this),
-                bookingController, flightSearchController, paymentController, reservation, currentFlight.get());
+                bookingController, flightSearchController, reservation, currentFlight.get());
         dialog.setVisible(true);
         if (dialog.wasApplied()) refresh();
     }
