@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS reservations (
 -- application re-checks availability first, but this index is what actually
 -- prevents the race if two bookings land at nearly the same time.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_reservations_active_seat
-    ON reservations(flight_id, seat_label)
+    ON reservations(flight_id, seat_label COLLATE NOCASE)
     WHERE status IN ('PENDING_PAYMENT', 'CONFIRMED');
 
 -- One row per payment *attempt* (approved or declined), not one per
