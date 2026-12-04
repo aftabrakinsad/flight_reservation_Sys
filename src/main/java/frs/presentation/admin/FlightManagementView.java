@@ -88,8 +88,9 @@ public class FlightManagementView extends JPanel implements Refreshable {
 
     private void updateButtonStates() {
         boolean selected = table.getSelectedRow() >= 0;
-        updateButton.setEnabled(selected);
-        cancelButton.setEnabled(selected);
+        boolean upcoming = selected && tableModel.getRow(table.getSelectedRow()).isUpcoming();
+        updateButton.setEnabled(upcoming);
+        cancelButton.setEnabled(upcoming);
         removeButton.setEnabled(selected);
     }
 

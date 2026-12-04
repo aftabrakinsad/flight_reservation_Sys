@@ -37,10 +37,24 @@ mvn test
 
 JUnit 5 tests (`src/test/java/frs/test/`) run against an isolated temp database created on
 the fly — never the real one above. `BookingFlowTest` covers seat selection, pricing/promo
-codes, payment (approve/decline/lockout), the $0 auto-confirm path, the startup hold-expiry
-sweep, modify (fare charge and refund) and cancellation refund tiers. `AdminManagementTest`
+codes, payment (approve/decline/lockout), the $0 auto-confirm path, hold expiry during use and
+at startup, modify (fare charge and refund) and cancellation refund tiers. `AdminManagementTest`
 covers Flight/Aircraft/Airport/Customer management, including the access-control and
 stranded-booking guards described below.
+
+### Demo data and booking rules
+
+- A fresh database includes matching simulated payments for the sample tickets on SB150.
+  Existing databases keep their original payment history. For a clean demo, close the app,
+  back up the database folder and rename it before restarting.
+- All schedules use one shared local clock. Only future scheduled flights can be edited or
+  cancelled. Once a flight has booking history, create a new flight to change the route.
+- Base prices range from $0.01 to $999,999.99 with at most two decimal places. Tax rounds
+  to the nearest cent, with half cents rounded up. A valid full discount can still cover the fare.
+- Search shows sold-out flights for reference. Refresh the results to see newly released seats.
+  Overdue holds expire when the app reads availability or reservations and at startup.
+- To modify a ticket, select a different flight or seat and review the fare difference.
+  A change in the quoted difference requires another review before checkout.
 
 ## Functional requirements implemented
 
@@ -106,8 +120,7 @@ taken" is a live query against active reservations rather than a cached counter.
 
 A few deliberate simplifications, worth knowing about before reading too much into their absence:
 
-- Money is kept as `double` dollars throughout (not integer cents) to match the rest of the
-  codebase's conventions.
+- Stored amounts use dollar values. Tax calculations use decimal rounding.
 - Booking and payment controllers restrict customers to their own reservations. Agents
   can assist other customers. Administrators retain access for flight management and refunds.
 - There is no `routes` entity distinct from a flight's origin/destination airports.

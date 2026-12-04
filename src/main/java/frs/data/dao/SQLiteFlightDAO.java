@@ -28,6 +28,7 @@ public class SQLiteFlightDAO implements FlightDAO {
 
     @Override
     public List<Flight> findAll() {
+        SQLiteReservationDAO.releaseDueHolds(conn(), LocalDateTime.now());
         String sql = SELECT_WITH_AVAILABILITY + " ORDER BY f.departure_datetime";
         List<Flight> result = new ArrayList<>();
         try (PreparedStatement ps = conn().prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
@@ -40,6 +41,7 @@ public class SQLiteFlightDAO implements FlightDAO {
 
     @Override
     public Optional<Flight> findById(int id) {
+        SQLiteReservationDAO.releaseDueHolds(conn(), LocalDateTime.now());
         String sql = SELECT_WITH_AVAILABILITY + " WHERE f.id = ?";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setInt(1, id);
@@ -53,6 +55,7 @@ public class SQLiteFlightDAO implements FlightDAO {
 
     @Override
     public List<Flight> search(String origin, String destination, LocalDate date, String airline) {
+        SQLiteReservationDAO.releaseDueHolds(conn(), LocalDateTime.now());
         // Joined against airports so origin/destination can be matched by either
         // IATA code ("YYC") or city name ("Calgary") — whatever the user typed.
         StringBuilder sql = new StringBuilder(

@@ -163,6 +163,36 @@ class BookingFlowTest extends TestDatabaseSupport {
         assertFalse(bookingController.findTakenSeats(flight.getId()).contains(seat.getLabel()));
     }
 
+    @Test
+    void expiredHoldReleasesInventoryAndUniqueSeatWithoutRestart() {
+        Flight f = futureFlight("LIVE1");
+        Reservation r = bookingController.createBooking(custId(), f.getId(), "1A", "", custUserId());
+        SQLiteReservationDAO reservations = new SQLiteReservationDAO();
+        SQLiteFlightDAO flights = new SQLiteFlightDAO();
+        assertEquals(f.getSeatsAvailable() - 1, flights.findById(f.getId()).orElseThrow().getSeatsAvailable());
+        reservations.updateHoldDeadline(r.getId(), LocalDateTime.now().minusSeconds(1));
+        assertEquals(f.getSeatsAvailable(), flights.findById(f.getId()).orElseThrow().getSeatsAvailable());
+        assertFalse(bookingController.findTakenSeats(f.getId()).contains("1A"));
+        assertEquals(PaymentResult.Outcome.HOLD_EXPIRED,
+                paymentController.pay(r.getId(), card("4111111111111111")).getOutcome());
+        assertTrue(paymentController.findByReservation(r.getId()).isEmpty());
+        assertNull(bookingController.findByIdOrThrow(r.getId()).getHoldDeadline());
+        Reservation replacement = bookingController.createBooking(custId(), f.getId(), "1A", "", custUserId());
+        paymentController.pay(replacement.getId(), card("4111111111111111"));
+        assertNull(bookingController.findByIdOrThrow(replacement.getId()).getHoldDeadline());
+    }
+
+    @Test
+    void holdExpiresAtTheExactDeadline() {
+        Flight f = futureFlight("LIVE2");
+        Reservation r = bookingController.createBooking(custId(), f.getId(), "1A", "", custUserId());
+        SQLiteReservationDAO reservations = new SQLiteReservationDAO();
+        LocalDateTime deadline = LocalDateTime.now().plusSeconds(10).withNano(0);
+        reservations.updateHoldDeadline(r.getId(), deadline);
+        reservations.expireHolds(deadline);
+        assertEquals("EXPIRED", bookingController.findByIdOrThrow(r.getId()).getStatus());
+    }
+
     private PaymentDetails card(String number) {
         return new PaymentDetails(PaymentMethod.CREDIT_CARD, "Test Customer", number,
                 12, LocalDateTime.now().getYear() + 2, "123");
@@ -244,6 +274,16 @@ class BookingFlowTest extends TestDatabaseSupport {
         }
         assertEquals(1, paymentController.findByReservation(r.getId()).size());
         assertEquals("12A", bookingController.findByIdOrThrow(r.getId()).getSeatLabel());
+    }
+
+    @Test
+    void staleRefundPreviewCannotMoveSeatOrChangeBalance() {
+        Reservation r = paidEconomy("STALE1");
+        int id = r.getId();
+        assertThrows(IllegalStateException.class,
+                () -> bookingController.applyModification(id, r.getFlightId(), "12B", -10.0));
+        assertEquals("12A", bookingController.findByIdOrThrow(id).getSeatLabel());
+        assertEquals(r.getTotalPrice(), paymentController.totalRefundableBalance(id), 0.001);
     }
 
     @Test

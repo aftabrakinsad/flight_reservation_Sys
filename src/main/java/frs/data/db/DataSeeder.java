@@ -6,6 +6,8 @@ import frs.business.domain.Flight;
 import frs.business.domain.Reservation;
 import frs.business.domain.Role;
 import frs.business.domain.Seat;
+import frs.business.domain.PaymentMethod;
+import frs.business.domain.StandardPricing;
 import frs.data.dao.AircraftDAO;
 import frs.data.dao.AirportDAO;
 import frs.data.dao.CustomerDAO;
@@ -16,6 +18,7 @@ import frs.data.dao.SQLiteAircraftDAO;
 import frs.data.dao.SQLiteAirportDAO;
 import frs.data.dao.SQLiteCustomerDAO;
 import frs.data.dao.SQLiteFlightDAO;
+import frs.data.dao.SQLitePaymentDAO;
 import frs.data.dao.SQLitePromotionDAO;
 import frs.data.dao.SQLiteReservationDAO;
 import frs.data.dao.SQLiteUserDAO;
@@ -80,6 +83,10 @@ public final class DataSeeder {
     }
 
     private static void seedFlightsIfEmpty() {
+        TransactionManager.inTransaction(DataSeeder::insertDemoFlights);
+    }
+
+    private static void insertDemoFlights() {
         if (!isTableEmpty("flights")) {
             return;
         }
@@ -128,15 +135,18 @@ public final class DataSeeder {
         List<Customer> customers = new SQLiteCustomerDAO().findAll();
         if (customers.isEmpty()) return;
 
+        StandardPricing pricing = new StandardPricing();
+        SQLitePaymentDAO payments = new SQLitePaymentDAO();
         List<Seat> seats = aircraft.getSeats();
         int seatsToFill = Math.min(seats.size() - 2, 14); // leave a couple of free seats
         for (int i = 0; i < seatsToFill; i++) {
             Seat seat = seats.get(i);
             Customer customer = customers.get(i % customers.size());
             String code = ConfirmationCodeGenerator.generate();
-            double price = flight.getPrice() * seat.getSeatClass().getFareMultiplier();
+            double price = pricing.price(flight, seat).getTotal();
             Reservation reservation = reservationDAO.insert(code, customer.getId(), flight.getId(), seat.getLabel(),
-                    seat.getSeatClass(), null, Math.round(price * 100.0) / 100.0, null);
+                    seat.getSeatClass(), null, price, null);
+            payments.insert(reservation.getId(), price, PaymentMethod.PAYPAL_SIM, null, "PAID", null, "DEMO-" + code);
             reservation.confirm();
             reservationDAO.updateStatus(reservation.getId(), reservation.getStatus());
         }

@@ -133,10 +133,17 @@ public class FlightFormDialog extends JDialog {
         if (aircraft == null) { errorLabel.setText("An aircraft is required."); return; }
         double price;
         try {
-            price = Double.parseDouble(priceField.getText().trim());
-            if (price <= 0) throw new NumberFormatException();
+            java.math.BigDecimal entered = new java.math.BigDecimal(priceField.getText().trim());
+            if (entered.stripTrailingZeros().scale() > 2) {
+                throw new IllegalArgumentException("Enter at most two decimal places.");
+            }
+            price = entered.doubleValue();
+            Flight.requireValidPrice(price);
         } catch (NumberFormatException ex) {
-            errorLabel.setText("Price must be a positive number.");
+            errorLabel.setText("Enter a numeric price.");
+            return;
+        } catch (IllegalArgumentException ex) {
+            errorLabel.setText(ex.getMessage());
             return;
         }
 

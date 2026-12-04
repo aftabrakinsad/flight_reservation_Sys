@@ -25,7 +25,9 @@ public class ModifyReservationDialog extends JDialog {
     private final JComboBox<Flight> flightCombo;
     private final JLabel seatLabel = new JLabel();
     private final JLabel fareDifferenceLabel = new JLabel();
+    private final JButton applyButton = new JButton("Apply change");
     private String chosenSeatLabel;
+    private double reviewedDifference;
     private boolean applied = false;
 
     public ModifyReservationDialog(Window owner, BookingController bookingController,
@@ -63,7 +65,7 @@ public class ModifyReservationDialog extends JDialog {
                 // switching flights clears the previously-chosen seat
                 chosenSeatLabel = null;
                 seatLabel.setText("(choose a seat)");
-                fareDifferenceLabel.setText(" ");
+                refreshFareDifference();
             }
         });
 
@@ -95,7 +97,7 @@ public class ModifyReservationDialog extends JDialog {
 
         content.add(form, BorderLayout.CENTER);
 
-        JButton applyButton = new JButton("Apply change");
+
         applyButton.putClientProperty("JButton.buttonType", "roundRect");
         applyButton.setBackground(Theme.PRIMARY);
         applyButton.setForeground(Color.WHITE);
@@ -137,6 +139,7 @@ public class ModifyReservationDialog extends JDialog {
     }
 
     private void refreshFareDifference() {
+        applyButton.setEnabled(false);
         Flight selected = selectedFlight();
         if (selected == null || chosenSeatLabel == null) {
             fareDifferenceLabel.setText("—");
@@ -144,7 +147,9 @@ public class ModifyReservationDialog extends JDialog {
         }
         try {
             ModificationQuote quote = bookingController.quoteModification(reservation, selected.getId(), chosenSeatLabel);
-            double diff = quote.getFareDifference();
+            reviewedDifference = quote.getFareDifference();
+            applyButton.setEnabled(true);
+            double diff = reviewedDifference;
             if (Math.abs(diff) < 0.005) {
                 fareDifferenceLabel.setText("No change");
             } else if (diff > 0) {
@@ -164,21 +169,21 @@ public class ModifyReservationDialog extends JDialog {
             return;
         }
         try {
-            ModificationQuote quote = bookingController.quoteModification(reservation, selected.getId(), chosenSeatLabel);
-            if (quote.getFareDifference() > 0) {
-                double difference = quote.getFareDifference();
+            if (reviewedDifference > 0) {
+                double difference = reviewedDifference;
                 PaymentDialog paymentDialog = PaymentDialog.forFareDifference(this, difference,
                         details -> bookingController.payAndModify(reservation.getId(), selected.getId(),
                                 chosenSeatLabel, difference, details));
                 paymentDialog.setVisible(true);
                 if (!paymentDialog.wasApproved()) return;
             } else {
-                bookingController.applyModification(reservation.getId(), selected.getId(), chosenSeatLabel);
+                bookingController.applyModification(reservation.getId(), selected.getId(), chosenSeatLabel, reviewedDifference);
             }
             applied = true;
             JOptionPane.showMessageDialog(this, "Reservation updated.", "Modify Reservation", JOptionPane.INFORMATION_MESSAGE);
             dispose();
         } catch (RuntimeException ex) {
+            refreshFareDifference();
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Modification failed", JOptionPane.ERROR_MESSAGE);
         }
     }

@@ -38,11 +38,7 @@ public class CustomerController {
         return customerDAO.insert(userId, fullName, email, phone, address, dateOfBirth);
     }
 
-    /**
-     * fullName is stored on both customers and (for a linked account) users -- used in the
-     * header's "Name • Role" badge. Keeps both in sync; previously only customers was updated,
-     * so an edited name went stale everywhere the User record was the source.
-     */
+    /** Keep linked account contact details consistent with the customer profile. */
     public void updateProfile(Customer customer) {
         AccessControl.requireCustomerAccess(customer.getId());
         TransactionManager.inTransaction(() -> {
@@ -53,7 +49,7 @@ public class CustomerController {
             }
             customerDAO.update(customer);
             if (stored.getUserId() != null) {
-                userDAO.updateFullName(stored.getUserId(), customer.getFullName());
+                userDAO.updateContact(stored.getUserId(), customer.getFullName(), customer.getEmail());
             }
         });
     }
