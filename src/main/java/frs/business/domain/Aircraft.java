@@ -40,6 +40,16 @@ public class Aircraft {
         return getSeats().stream().filter(s -> s.getLabel().equalsIgnoreCase(label)).findFirst();
     }
 
+    public void requireCompatibleSeat(Reservation reservation) {
+        Seat seat = findSeat(reservation.getSeatLabel()).orElseThrow(() ->
+                new IllegalStateException("Seat " + reservation.getSeatLabel() + " for reservation "
+                        + reservation.getConfirmationCode() + " does not exist on " + model + "."));
+        if (seat.getSeatClass() != reservation.getSeatClass()) {
+            throw new IllegalStateException("Seat " + seat.getLabel() + " for reservation "
+                    + reservation.getConfirmationCode() + " must remain in " + reservation.getSeatClass() + ".");
+        }
+    }
+
     private SeatClass classOfRow(int row) {
         if (row <= firstRows) return SeatClass.FIRST;
         if (row <= firstRows + businessRows) return SeatClass.BUSINESS;

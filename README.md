@@ -16,10 +16,9 @@ java -jar target/flight-reservation-system.jar
 ```
 
 The SQLite database is created automatically on first run at `~/.flight-reservation-system/flightres.db`,
-seeded with a handful of demo accounts, flights, aircraft and promotions. **If you've pulled a
-change that touched `src/main/resources/schema.sql`, delete that file before relaunching** — there's
-no migration path, and the app fails with a clear message telling you to do this if it detects
-an out-of-date schema.
+seeded with a handful of demo accounts, flights, aircraft and promotions. If the application reports an incompatible database schema, close the app and
+back up the database directory. To start with fresh demo data, rename that directory and
+relaunch. Keep the backup if you need the old records.
 
 | Role     | Username | Password |
 |----------|----------|----------|
@@ -36,7 +35,7 @@ an out-of-date schema.
 mvn test
 ```
 
-23 JUnit 5 tests (`src/test/java/frs/test/`) run against an isolated temp database created on
+JUnit 5 tests (`src/test/java/frs/test/`) run against an isolated temp database created on
 the fly — never the real one above. `BookingFlowTest` covers seat selection, pricing/promo
 codes, payment (approve/decline/lockout), the $0 auto-confirm path, the startup hold-expiry
 sweep, modify (fare charge and refund) and cancellation refund tiers. `AdminManagementTest`
@@ -104,8 +103,6 @@ A few deliberate simplifications, worth knowing about before reading too much in
 
 - Money is kept as `double` dollars throughout (not integer cents) to match the rest of the
   codebase's conventions.
-- Role-based access control is enforced in the Admin-only controllers (`FlightManagementController`,
-  `AircraftController`, `AirportController`); the booking/payment controllers, shared by Customer
-  self-service and Agent-assisted booking, are not role-gated by reservation ownership — that
-  would need a separate authorization pass beyond this project's scope.
+- Booking and payment controllers restrict customers to their own reservations. Agents
+  can assist other customers. Administrators retain access for flight management and refunds.
 - There is no `routes` entity distinct from a flight's origin/destination airports.

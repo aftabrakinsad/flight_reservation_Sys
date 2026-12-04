@@ -77,7 +77,7 @@ public class SQLiteReservationDAO implements ReservationDAO {
 
     @Override
     public List<String> findTakenSeatLabels(int flightId) {
-        String sql = "SELECT seat_label FROM reservations WHERE flight_id = ? AND status IN ('PENDING_PAYMENT','CONFIRMED')";
+        String sql = "SELECT upper(seat_label) AS seat_label FROM reservations WHERE flight_id = ? AND status IN ('PENDING_PAYMENT','CONFIRMED')";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setInt(1, flightId);
             try (ResultSet rs = ps.executeQuery()) {

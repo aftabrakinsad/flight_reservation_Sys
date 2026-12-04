@@ -31,14 +31,20 @@ public class PaymentController {
         this.flightDAO = flightDAO;
     }
 
+    private Reservation requireReservation(int reservationId) {
+        Reservation reservation = reservationDAO.findById(reservationId)
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found"));
+        AccessControl.requireCustomerAccess(reservation.getCustomerId());
+        return reservation;
+    }
+
     public PaymentResult pay(int reservationId, PaymentDetails details) {
         List<String> errors = details.validate();
         if (!errors.isEmpty()) {
             return PaymentResult.clientError(errors);
         }
         return TransactionManager.inTransaction(() -> {
-            Reservation reservation = reservationDAO.findById(reservationId)
-                    .orElseThrow(() -> new IllegalArgumentException("Reservation not found"));
+            Reservation reservation = requireReservation(reservationId);
             if (!"PENDING_PAYMENT".equals(reservation.getStatus())) {
                 throw new IllegalStateException("This reservation is no longer awaiting payment");
             }
@@ -81,6 +87,7 @@ public class PaymentController {
      * caller is responsible for refunding this charge (see ModifyReservationDialog.onApplyChange).
      */
     public PaymentResult chargeDifference(int reservationId, double amount, PaymentDetails details) {
+        requireReservation(reservationId);
         List<String> errors = details.validate();
         if (!errors.isEmpty()) {
             return PaymentResult.clientError(errors);
@@ -95,6 +102,7 @@ public class PaymentController {
 
     /** Refunds the newest PAID/PARTIALLY_REFUNDED payment(s) first, capping each at its own remaining balance. */
     public double refund(int reservationId, double requestedAmount) {
+        requireReservation(reservationId);
         List<Payment> payments = paymentDAO.findByReservationId(reservationId);
         double remaining = requestedAmount;
         double totalRefunded = 0;
@@ -113,10 +121,12 @@ public class PaymentController {
     }
 
     public List<Payment> findByReservation(int reservationId) {
+        requireReservation(reservationId);
         return paymentDAO.findByReservationId(reservationId);
     }
 
     public double totalRefundableBalance(int reservationId) {
+        requireReservation(reservationId);
         return paymentDAO.totalRefundableBalance(reservationId);
     }
 }

@@ -58,11 +58,7 @@ public class FlightManagementController {
         Aircraft newAircraft = aircraftDAO.findById(flight.getAircraftId())
                 .orElseThrow(() -> new IllegalArgumentException("Aircraft not found."));
         for (Reservation reservation : active) {
-            if (newAircraft.findSeat(reservation.getSeatLabel()).isEmpty()) {
-                throw new IllegalStateException("Cannot reassign this flight: reservation "
-                        + reservation.getConfirmationCode() + " holds seat " + reservation.getSeatLabel()
-                        + ", which doesn't exist on " + newAircraft.getModel() + ".");
-            }
+            newAircraft.requireCompatibleSeat(reservation);
         }
     }
 

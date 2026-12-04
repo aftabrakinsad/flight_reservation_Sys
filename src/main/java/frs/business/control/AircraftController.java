@@ -51,11 +51,7 @@ public class AircraftController {
                 if (!"PENDING_PAYMENT".equals(reservation.getStatus()) && !"CONFIRMED".equals(reservation.getStatus())) {
                     continue;
                 }
-                if (newLayout.findSeat(reservation.getSeatLabel()).isEmpty()) {
-                    throw new IllegalStateException("Cannot update this aircraft: reservation "
-                            + reservation.getConfirmationCode() + " holds seat " + reservation.getSeatLabel()
-                            + ", which would no longer exist.");
-                }
+                newLayout.requireCompatibleSeat(reservation);
             }
         }
     }
