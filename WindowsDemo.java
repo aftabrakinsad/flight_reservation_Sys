@@ -24,6 +24,7 @@ public class WindowsDemo {
         System.out.println("PASS " + message);
     }
     static <T> T ui(Callable<T> task) throws Exception {
+        if (SwingUtilities.isEventDispatchThread()) return task.call();
         FutureTask<T> future = new FutureTask<>(task);
         SwingUtilities.invokeLater(future);
         return future.get(15, TimeUnit.SECONDS);
@@ -82,6 +83,24 @@ public class WindowsDemo {
         ui(() -> {
             for (int i=0;i<tabs.getTabCount();i++) {
                 tabs.setSelectedIndex(i);
+                frame.validate();
+                for (JTable t : visible(frame,JTable.class).toList()) {
+                    if (!(t instanceof frs.presentation.common.FlightTable)) continue;
+                    t.doLayout();
+                    int available=t.getParent().getWidth();
+                    System.out.println("Layout "+tabs.getTitleAt(i)+" "+t.getPreferredSize().width+"/"+available+" rows="+t.getRowCount());
+                    check(t.getPreferredSize().width<=available,"default viewport fits");
+                    for(int c=0;c<t.getColumnCount();c++) {
+                        var h=t.getTableHeader().getDefaultRenderer().getTableCellRendererComponent(t,t.getColumnName(c),false,false,-1,c);
+                        check(h.getPreferredSize().width<=t.getColumnModel().getColumn(c).getWidth(),"header fits");
+                        for(int r=0;r<t.getRowCount();r++) {
+                            var d=t.prepareRenderer(t.getCellRenderer(r,c),r,c).getPreferredSize();
+                            var b=t.getCellRect(r,c,false);
+                            check(d.width<=b.width && d.height<=b.height,"cell fits "+t.getColumnName(c));
+                        }
+                    }
+                    capture(frame,user+"-tab"+i);
+                }
                 System.out.println(user + " opened " + tabs.getTitleAt(i));
             }
             tabs.setSelectedIndex(0);
