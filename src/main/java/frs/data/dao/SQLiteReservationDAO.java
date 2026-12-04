@@ -22,6 +22,7 @@ public class SQLiteReservationDAO implements ReservationDAO {
 
     @Override
     public List<Reservation> findAll() {
+        expireHolds(LocalDateTime.now());
         String sql = "SELECT * FROM reservations ORDER BY booking_date DESC";
         List<Reservation> result = new ArrayList<>();
         try (PreparedStatement ps = conn().prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
@@ -34,6 +35,7 @@ public class SQLiteReservationDAO implements ReservationDAO {
 
     @Override
     public List<Reservation> findByCustomer(int customerId) {
+        expireHolds(LocalDateTime.now());
         String sql = "SELECT * FROM reservations WHERE customer_id = ? ORDER BY booking_date DESC";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setInt(1, customerId);
@@ -49,6 +51,7 @@ public class SQLiteReservationDAO implements ReservationDAO {
 
     @Override
     public List<Reservation> findByFlight(int flightId) {
+        expireHolds(LocalDateTime.now());
         String sql = "SELECT * FROM reservations WHERE flight_id = ? ORDER BY booking_date DESC";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setInt(1, flightId);
@@ -64,6 +67,7 @@ public class SQLiteReservationDAO implements ReservationDAO {
 
     @Override
     public Optional<Reservation> findById(int id) {
+        expireHolds(LocalDateTime.now());
         String sql = "SELECT * FROM reservations WHERE id = ?";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setInt(1, id);
@@ -77,6 +81,7 @@ public class SQLiteReservationDAO implements ReservationDAO {
 
     @Override
     public List<String> findTakenSeatLabels(int flightId) {
+        expireHolds(LocalDateTime.now());
         String sql = "SELECT upper(seat_label) AS seat_label FROM reservations WHERE flight_id = ? AND status IN ('PENDING_PAYMENT','CONFIRMED')";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setInt(1, flightId);
@@ -119,7 +124,7 @@ public class SQLiteReservationDAO implements ReservationDAO {
 
     @Override
     public void updateStatus(int reservationId, String status) {
-        String sql = "UPDATE reservations SET status = ? WHERE id = ?";
+        String sql = "UPDATE reservations SET status = ?, hold_deadline = NULL WHERE id = ?";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setString(1, status);
             ps.setInt(2, reservationId);
@@ -161,9 +166,15 @@ public class SQLiteReservationDAO implements ReservationDAO {
 
     @Override
     public void expireHolds(LocalDateTime now) {
+        releaseDueHolds(conn(), now);
+    }
+
+    // Release the unique active-seat claim as well as the displayed inventory.
+    // Use the caller's connection so checkout and expiry share a transaction.
+    static void releaseDueHolds(Connection connection, LocalDateTime now) {
         String sql = "UPDATE reservations SET status = 'EXPIRED', hold_deadline = NULL " +
-                "WHERE status = 'PENDING_PAYMENT' AND hold_deadline < ?";
-        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+                "WHERE status = 'PENDING_PAYMENT' AND hold_deadline <= ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, DateTimeUtil.toDb(now));
             ps.executeUpdate();
         } catch (SQLException e) {
