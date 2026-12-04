@@ -1,5 +1,8 @@
 package frs.business.domain;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
 public final class PriceQuote {
     private final double baseFare;
     private final double discount;
@@ -15,13 +18,9 @@ public final class PriceQuote {
 
     /** Tax is 5% of the fare after discount, not the full fare. */
     public static PriceQuote of(double baseFare, double discount) {
-        double discounted = baseFare - discount;
-        double tax = round2(discounted * 0.05);
-        return new PriceQuote(baseFare, discount, tax, round2(discounted + tax));
-    }
-
-    private static double round2(double value) {
-        return Math.round(value * 100.0) / 100.0;
+        BigDecimal net = BigDecimal.valueOf(baseFare).subtract(BigDecimal.valueOf(discount));
+        BigDecimal tax = net.multiply(new BigDecimal("0.05")).setScale(2, RoundingMode.HALF_UP);
+        return new PriceQuote(baseFare, discount, tax.doubleValue(), net.add(tax).doubleValue());
     }
 
     public double getBaseFare() { return baseFare; }

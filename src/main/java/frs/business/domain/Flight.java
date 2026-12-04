@@ -1,5 +1,6 @@
 package frs.business.domain;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 public class Flight {
@@ -32,6 +33,17 @@ public class Flight {
         this.price = price;
         this.status = status;
         this.seatsAvailable = seatsAvailable;
+    }
+
+    public boolean isUpcoming() {
+        return status == Status.SCHEDULED && departureDateTime.isAfter(LocalDateTime.now());
+    }
+
+    public static void requireValidPrice(double price) {
+        if (!Double.isFinite(price) || price <= 0 || price > 999_999.99
+                || BigDecimal.valueOf(price).stripTrailingZeros().scale() > 2) {
+            throw new IllegalArgumentException("Enter $0.01 to $999,999.99 with at most two decimal places.");
+        }
     }
 
     public boolean hasAnySeatsAvailable() {
