@@ -5,6 +5,7 @@ import frs.business.control.FlightManagementController;
 import frs.business.domain.Airport;
 import frs.business.domain.Flight;
 import frs.presentation.common.ObjectTableModel;
+import frs.presentation.common.DepartureRefresh;
 import frs.presentation.common.Refreshable;
 import frs.presentation.common.Theme;
 import frs.util.DateTimeUtil;
@@ -18,6 +19,7 @@ import java.util.Map;
 
 /** Read-only full flight schedule, shared by the Admin and Agent dashboards. */
 public class ScheduleView extends JPanel implements Refreshable {
+    private final DepartureRefresh departures = new DepartureRefresh(this, this::refresh);
     private final FlightManagementController flightController;
     private final AirportController airportController;
     private final ObjectTableModel<Flight> tableModel;
@@ -59,6 +61,8 @@ public class ScheduleView extends JPanel implements Refreshable {
     public void refresh() {
         airportsByCode.clear();
         airportController.findAll().forEach(a -> airportsByCode.put(a.getCode(), a));
-        tableModel.setRows(flightController.findAll());
+        var flights = flightController.findAll();
+        departures.track(flights);
+        tableModel.setRows(flights);
     }
 }

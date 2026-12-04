@@ -48,7 +48,7 @@ public class SQLitePaymentDAO implements PaymentDAO {
 
     @Override
     public double totalRefundableBalance(int reservationId) {
-        String sql = "SELECT COALESCE(SUM(amount - refunded_amount), 0) FROM payments " +
+        String sql = "SELECT ROUND(COALESCE(SUM(amount - refunded_amount), 0), 2) FROM payments " +
                 "WHERE reservation_id = ? AND status IN ('PAID', 'PARTIALLY_REFUNDED')";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setInt(1, reservationId);
@@ -87,7 +87,7 @@ public class SQLitePaymentDAO implements PaymentDAO {
 
     @Override
     public void applyRefund(int paymentId, double refundAmount, String newStatus) {
-        String sql = "UPDATE payments SET refunded_amount = refunded_amount + ?, status = ? WHERE id = ?";
+        String sql = "UPDATE payments SET refunded_amount = ROUND(refunded_amount + ?, 2), status = ? WHERE id = ?";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setDouble(1, refundAmount);
             ps.setString(2, newStatus);

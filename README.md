@@ -46,15 +46,24 @@ stranded-booking guards described below.
 
 - A fresh database includes matching simulated payments for the sample tickets on SB150.
   Existing databases keep their original payment history. For a clean demo, close the app,
-  back up the database folder and rename it before restarting.
+  use a separate demo folder, for example
+  `java "-Duser.home=./skybook-demo" -jar flight-reservation-system.jar`.
+  If a confirmed ticket and its payment balance disagree, changes and cancellations
+  stop for review. The app never creates a historical payment to fill a gap.
 - All schedules use one shared local clock. Only future scheduled flights can be edited or
   cancelled. Once a flight has booking history, create a new flight to change the route.
+  A scheduled service is unique by carrier, flight number, route and departure second.
+  Aircraft entries describe reusable seating layouts. Visible schedules refresh at departure.
 - Base prices range from $0.01 to $999,999.99 with at most two decimal places. Tax rounds
   to the nearest cent, with half cents rounded up. A valid full discount can still cover the fare.
 - Search shows sold-out flights for reference. Refresh the results to see newly released seats.
   Overdue holds expire when the app reads availability or reservations and at startup.
 - To modify a ticket, select a different flight or seat and review the fare difference.
+  A seat change on the same flight in the same cabin preserves the paid fare.
+  Changing flight or cabin uses the current fare and original promotion.
   A change in the quoted difference requires another review before checkout.
+  Passenger cancellations receive the full remaining payment at least 24 hours before
+  departure and half inside 24 hours. Half cents round up. Airline cancellations refund in full.
 
 ## Functional requirements implemented
 
@@ -79,9 +88,11 @@ Payment is simulated — no real card network is contacted.
 
 Any future expiry date and any 3–4 digit CVV are accepted.
 
-The database picks one of three offers at random each calendar month. The first
-customer to sign in that month sees the popup. All customers sharing the database
-can see the same offer on Search Flights. Only the selected code works.
+At first launch each month the app selects and stores one random active offer.
+An open session also checks for a new month every 30 seconds and updates the banner.
+The first customer session gets one popup per database per month. If the month changes
+during checkout, the popup waits until the main window is active. Agents and admins
+do not consume the notice. Only the selected code works.
 
 The review total updates as you type or clear the code. The three demo offers are
 `WINTER25` (25% off), `LOYAL10` (10% off) and `FREEFLIGHT` (100% off). A zero total

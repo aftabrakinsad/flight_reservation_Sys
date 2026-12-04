@@ -17,6 +17,7 @@ import frs.business.domain.Flight;
 import frs.business.domain.PaymentMethod;
 import frs.business.domain.Reservation;
 import frs.business.domain.User;
+import frs.data.db.DatabaseManager;
 import frs.data.dao.SQLiteAircraftDAO;
 import frs.data.dao.SQLiteAirportDAO;
 import frs.data.dao.SQLiteCustomerDAO;
@@ -227,6 +228,81 @@ class AdminManagementTest extends TestDatabaseSupport {
     }
 
     @Test
+    void seatRoundTripPreservesOriginalPaymentAcrossPriceChanges() {
+        Flight f = scheduled("MOVE10");
+        Reservation ticket = hold(f);
+        pay(ticket);
+        int id = ticket.getId();
+        for (double price : new double[]{100, 300}) {
+            flightController.updateFlight(edit(f, "YYZ", f.getDepartureDateTime(), price));
+            for (String seat : new String[]{"1B", "1A"}) {
+                assertEquals(0, bookingController.quoteModification(ticket, f.getId(), seat).getFareDifference());
+                Reservation moved = bookingController.applyModification(id, f.getId(), seat, 0.0);
+                assertEquals(seat, moved.getSeatLabel());
+                assertEquals(ticket.getTotalPrice(), moved.getTotalPrice());
+                assertEquals(ticket.getTotalPrice(), paymentController.totalRefundableBalance(id));
+                assertEquals(1, paymentController.findByReservation(id).size());
+            }
+        }
+    }
+
+    @Test
+    void duplicateDepartureRejectedOnAddAndEditButRecurringServiceAllowed() {
+        Flight f = scheduled("DUPE1");
+        LocalDateTime start = f.getDepartureDateTime().withNano(123);
+        assertThrows(IllegalArgumentException.class, () -> flightController.addFlight(" dupe1 ", "TEST AIR",
+                "YYC", "YYZ", start, start.plusHours(4), f.getAircraftId(), 99));
+        Flight next = flightController.addFlight("DUPE1", "Test Air", "YYC", "YYZ",
+                start.plusDays(1), start.plusDays(1).plusHours(3), f.getAircraftId(), 200);
+        assertThrows(IllegalArgumentException.class, () -> flightController.updateFlight(edit(next, "YYZ", start, 200)));
+        flightController.updateFlight(edit(f, "YYZ", start, 190));
+        flightController.cancelFlight(f);
+        flightController.updateFlight(edit(next, "YYZ", start, 200));
+    }
+
+    @Test
+    void exactDepartureSecondCountsAndCancelledFlightsStayCancelled() throws Exception {
+        Flight f = scheduled("EDGE1");
+        Flight cancelled = scheduled("EDGE2");
+        flightController.cancelFlight(cancelled);
+        // Use an isolated past second so the explicit sweep cannot advance unrelated tickets.
+        SQLiteFlightDAO dao = new SQLiteFlightDAO();
+        LocalDateTime boundary = LocalDateTime.now().minusDays(1).withNano(0);
+        Flight storedCancelled = dao.findById(cancelled.getId()).orElseThrow();
+        dao.update(edit(storedCancelled, "YYZ", boundary, 200));
+        dao.update(edit(f, "YYZ", boundary, 200));
+        dao.markDeparted(boundary);
+        // Read directly because normal DAO reads perform their own sweep using the real clock.
+        try (var st = DatabaseManager.getInstance().getConnection().createStatement();
+             var rs = st.executeQuery("SELECT status FROM flights WHERE id=" + f.getId())) {
+            assertTrue(rs.next());
+            assertEquals("DEPARTED", rs.getString(1));
+        }
+        assertEquals(Flight.Status.CANCELLED, dao.findById(cancelled.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void missingLegacyPaymentStopsChangesAndRollsBackWholeFlightCancellation() throws Exception {
+        Flight f = scheduled("LEG1");
+        Reservation ticket = hold(f);
+        pay(ticket);
+        Reservation other = bookingController.createBooking(ticket.getCustomerId(), f.getId(), "1B", "", null);
+        pay(other);
+        try (var st = DatabaseManager.getInstance().getConnection().createStatement()) {
+            st.executeUpdate("DELETE FROM payments WHERE reservation_id=" + other.getId());
+        }
+        Reservation loaded = bookingController.findByIdOrThrow(other.getId());
+        assertThrows(IllegalStateException.class, () -> bookingController.previewCancellation(loaded));
+        assertThrows(IllegalStateException.class, () -> bookingController.cancelReservation(other.getId()));
+        assertThrows(IllegalStateException.class, () -> bookingController.applyModification(other.getId(), f.getId(), "2B"));
+        assertThrows(IllegalStateException.class, () -> flightController.cancelFlight(f));
+        assertEquals(Flight.Status.SCHEDULED, new SQLiteFlightDAO().findById(f.getId()).orElseThrow().getStatus());
+        assertEquals("CONFIRMED", bookingController.findByIdOrThrow(ticket.getId()).getStatus());
+        assertEquals(ticket.getTotalPrice(), paymentController.totalRefundableBalance(ticket.getId()));
+        assertTrue(paymentController.findByReservation(other.getId()).isEmpty());
+    }
+
+    @Test
     void rejectPastSchedulesAndInvalidMoneyButAcceptOneCent() {
         Flight f = scheduled("HIST5");
         LocalDateTime dep = f.getDepartureDateTime();
@@ -318,9 +394,8 @@ class AdminManagementTest extends TestDatabaseSupport {
         LocalDateTime justPassed = LocalDateTime.now().minusMinutes(5);
         Flight flight = new SQLiteFlightDAO().insert("ZZ930", "Zzz Air", "YYC", "YYZ",
                 justPassed, justPassed.plusHours(3), aircraft.getId(), 100.0);
-        assertEquals(Flight.Status.SCHEDULED, flight.getStatus());
-
-        new SQLiteFlightDAO().markDeparted(LocalDateTime.now());
+        // Reading a flight now refreshes its status, even without a startup sweep.
+        assertEquals(Flight.Status.DEPARTED, flight.getStatus());
 
         Flight afterSweep = flightController.findAll().stream().filter(f -> f.getId() == flight.getId()).findFirst().orElseThrow();
         assertEquals(Flight.Status.DEPARTED, afterSweep.getStatus());

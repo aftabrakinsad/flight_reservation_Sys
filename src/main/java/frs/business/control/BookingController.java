@@ -154,11 +154,14 @@ public class BookingController {
         if (reservationDAO.findTakenSeatLabels(newFlightId).contains(seat.getLabel())) {
             throw new IllegalStateException("Seat " + seat.getLabel() + " was just taken — please pick another seat");
         }
+        requireMatchingPayment(reservation);
+        if (newFlightId == oldFlight.getId() && seat.getSeatClass() == reservation.getSeatClass()) {
+            return new Change(seat, new ModificationQuote(reservation.getTotalPrice(), reservation.getTotalPrice()));
+        }
         Promotion originalPromotion = reservation.getPromotionId() == null
                 ? null : promotionController.findById(reservation.getPromotionId()).orElse(null);
         PriceQuote newQuote = promotionController.pricingFor(originalPromotion).price(newFlight, seat);
-        double fareDifference = Math.round((newQuote.getTotal() - reservation.getTotalPrice()) * 100.0) / 100.0;
-        return new Change(seat, new ModificationQuote(newQuote, fareDifference));
+        return new Change(seat, new ModificationQuote(reservation.getTotalPrice(), newQuote.getTotal()));
     }
 
     public Reservation applyModification(int reservationId, int newFlightId, String newSeatLabel) {
@@ -203,13 +206,25 @@ public class BookingController {
     private void saveChange(int reservationId, int flightId, Change change) {
         Seat seat = change.seat();
         reservationDAO.updateSeatAndFlight(reservationId, flightId, seat.getLabel(),
-                seat.getSeatClass(), change.quote().getNewQuote().getTotal());
+                seat.getSeatClass(), change.quote().getNewTotal());
+    }
+
+    // Older demo databases can contain positive-price confirmations without a payment.
+    // Never invent a payment or silently cancel such a ticket for a zero refund.
+    private double requireMatchingPayment(Reservation reservation) {
+        double balance = paymentController.totalRefundableBalance(reservation.getId());
+        if (Math.round(balance * 100) != Math.round(reservation.getTotalPrice() * 100)) {
+            throw new IllegalStateException("Payment records do not match ticket "
+                    + reservation.getConfirmationCode() + ". Review the payment history before changing this booking.");
+        }
+        return balance;
     }
 
     public double previewCancellation(Reservation reservation) {
+        reservation = requireReservation(reservation.getId());
         requireCancellable(reservation);
         Flight flight = flightDAO.findById(reservation.getFlightId()).orElseThrow();
-        double paid = paymentController.totalRefundableBalance(reservation.getId());
+        double paid = requireMatchingPayment(reservation);
         return new StandardRefundPolicy().refundableAmount(flight, paid, LocalDateTime.now());
     }
 
@@ -244,7 +259,7 @@ public class BookingController {
                     reservation.expire();
                     reservationDAO.updateStatus(reservation.getId(), reservation.getStatus());
                 } else {
-                    double paid = paymentController.totalRefundableBalance(reservation.getId());
+                    double paid = requireMatchingPayment(reservation);
                     if (paid > 0) {
                         paymentController.refund(reservation.getId(), paid);
                     }

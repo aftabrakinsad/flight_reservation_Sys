@@ -36,7 +36,10 @@ public class FlightManagementController {
                              LocalDateTime departure, LocalDateTime arrival, int aircraftId, double price) {
         AccessControl.requireRole(Role.ADMIN);
         validate(flightNumber, airline, origin, destination, departure, arrival, price);
-        return flightDAO.insert(flightNumber, airline, origin, destination, departure, arrival, aircraftId, price);
+        return TransactionManager.inTransaction(() -> {
+            requireUniqueDeparture(null, flightNumber, airline, origin, destination, departure);
+            return flightDAO.insert(flightNumber, airline, origin, destination, departure, arrival, aircraftId, price);
+        });
     }
 
     public void updateFlight(Flight flight) {
@@ -53,9 +56,28 @@ public class FlightManagementController {
                     || !stored.getDestination().equals(flight.getDestination()))) {
                 throw new IllegalStateException("This flight has booking history. Create a new flight for a different route.");
             }
+            requireUniqueDeparture(flight.getId(), flight.getFlightNumber(), flight.getAirline(),
+                    flight.getOrigin(), flight.getDestination(), flight.getDepartureDateTime());
             requireNoStrandedBookings(flight, bookings);
             flightDAO.update(flight);
         });
+    }
+
+    // Aircraft entries describe reusable layouts. Identify a service by carrier, number,
+    // route and stored departure second. A cancelled service may be replaced.
+    private void requireUniqueDeparture(Integer editingId, String number, String airline,
+                                        String origin, String destination, LocalDateTime departure) {
+        for (Flight other : flightDAO.findAll()) {
+            if (editingId != null && other.getId() == editingId) continue;
+            if (other.getStatus() == Flight.Status.SCHEDULED
+                    && other.getFlightNumber().trim().equalsIgnoreCase(number.trim())
+                    && other.getAirline().trim().equalsIgnoreCase(airline.trim())
+                    && other.getOrigin().equalsIgnoreCase(origin)
+                    && other.getDestination().equalsIgnoreCase(destination)
+                    && other.getDepartureDateTime().equals(departure.withNano(0))) {
+                throw new IllegalArgumentException("This flight is already scheduled on that route at that time.");
+            }
+        }
     }
 
     private Flight requireUpcoming(int id) {

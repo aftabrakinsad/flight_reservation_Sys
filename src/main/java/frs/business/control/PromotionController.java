@@ -6,9 +6,13 @@ import frs.business.domain.Promotion;
 import frs.business.domain.PromotionalPricing;
 import frs.business.domain.StandardPricing;
 import frs.data.dao.PromotionDAO;
-import frs.util.DateTimeUtil;
 import frs.util.Validation;
 
+import java.time.Clock;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
 import java.util.Optional;
 
 /**
@@ -19,27 +23,50 @@ import java.util.Optional;
 public class PromotionController {
     private final PromotionDAO promotionDAO;
 
+    private final Clock clock;
+    private final List<Consumer<Promotion>> listeners = new ArrayList<>();
+    private YearMonth displayedMonth;
+
     public PromotionController(PromotionDAO promotionDAO) {
+        this(promotionDAO, Clock.systemDefaultZone());
+    }
+
+    public PromotionController(PromotionDAO promotionDAO, Clock clock) {
         this.promotionDAO = promotionDAO;
+        this.clock = clock;
     }
 
-    /** Returns the promotion to show in the startup popup only the first time this is called in a given month. */
+    private MonthlyPromotion selection(String month) {
+        return promotionDAO.findMonthlyPromotion(month)
+                .orElseGet(() -> promotionDAO.selectAndPersistMonthlyPromotion(month));
+    }
+
+    /** Draw on startup and month rollover without consuming the customer notice. */
+    public boolean refreshMonth() {
+        YearMonth month = YearMonth.now(clock);
+        if (month.equals(displayedMonth)) return false;
+        MonthlyPromotion selected = selection(month.toString());
+        Promotion offer = promotionDAO.findById(selected.getPromotionId()).orElseThrow();
+        displayedMonth = month;
+        List.copyOf(listeners).forEach(listener -> listener.accept(offer));
+        return true;
+    }
+
+    public void addOfferListener(Consumer<Promotion> listener) { listeners.add(listener); }
+    public void removeOfferListener(Consumer<Promotion> listener) { listeners.remove(listener); }
+
+    /** Only a signed-in customer should consume this once-per-database notice. */
     public Optional<Promotion> checkMonthlyPromotionForNotice() {
-        String yearMonth = DateTimeUtil.currentYearMonth();
-        MonthlyPromotion monthly = promotionDAO.findMonthlyPromotion(yearMonth)
-                .orElseGet(() -> promotionDAO.selectAndPersistMonthlyPromotion(yearMonth));
-        if (monthly.isShown()) {
-            return Optional.empty();
-        }
-        promotionDAO.markMonthlyPromotionShown(yearMonth);
-        return promotionDAO.findById(monthly.getPromotionId());
+        String month = YearMonth.now(clock).toString();
+        MonthlyPromotion monthly = selection(month);
+        if (monthly.isShown()) return Optional.empty();
+        Optional<Promotion> offer = promotionDAO.findById(monthly.getPromotionId());
+        if (offer.isPresent()) promotionDAO.markMonthlyPromotionShown(month);
+        return offer;
     }
 
-    /** Always returns this month's chosen promotion, for the permanent search-screen banner. */
     public Optional<Promotion> getCurrentMonthPromotion() {
-        String yearMonth = DateTimeUtil.currentYearMonth();
-        MonthlyPromotion monthly = promotionDAO.findMonthlyPromotion(yearMonth)
-                .orElseGet(() -> promotionDAO.selectAndPersistMonthlyPromotion(yearMonth));
+        MonthlyPromotion monthly = selection(YearMonth.now(clock).toString());
         return promotionDAO.findById(monthly.getPromotionId());
     }
 

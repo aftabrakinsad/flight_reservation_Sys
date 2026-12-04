@@ -26,9 +26,16 @@ public class SQLiteFlightDAO implements FlightDAO {
 
     private Connection conn() { return DatabaseManager.getInstance().getConnection(); }
 
+    private LocalDateTime refreshTimedStates() {
+        LocalDateTime now = LocalDateTime.now();
+        SQLiteReservationDAO.releaseDueHolds(conn(), now);
+        markDeparted(now);
+        return now;
+    }
+
     @Override
     public List<Flight> findAll() {
-        SQLiteReservationDAO.releaseDueHolds(conn(), LocalDateTime.now());
+        refreshTimedStates();
         String sql = SELECT_WITH_AVAILABILITY + " ORDER BY f.departure_datetime";
         List<Flight> result = new ArrayList<>();
         try (PreparedStatement ps = conn().prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
@@ -41,7 +48,7 @@ public class SQLiteFlightDAO implements FlightDAO {
 
     @Override
     public Optional<Flight> findById(int id) {
-        SQLiteReservationDAO.releaseDueHolds(conn(), LocalDateTime.now());
+        refreshTimedStates();
         String sql = SELECT_WITH_AVAILABILITY + " WHERE f.id = ?";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setInt(1, id);
@@ -55,7 +62,7 @@ public class SQLiteFlightDAO implements FlightDAO {
 
     @Override
     public List<Flight> search(String origin, String destination, LocalDate date, String airline) {
-        SQLiteReservationDAO.releaseDueHolds(conn(), LocalDateTime.now());
+        LocalDateTime now = refreshTimedStates();
         // Joined against airports so origin/destination can be matched by either
         // IATA code ("YYC") or city name ("Calgary") — whatever the user typed.
         StringBuilder sql = new StringBuilder(
@@ -64,7 +71,7 @@ public class SQLiteFlightDAO implements FlightDAO {
                 " JOIN airports ad ON f.destination = ad.code " +
                 " WHERE f.status = 'SCHEDULED' AND f.departure_datetime > ?");
         List<Object> params = new ArrayList<>();
-        params.add(DateTimeUtil.toDb(LocalDateTime.now()));
+        params.add(DateTimeUtil.toDb(now));
         if (origin != null && !origin.isBlank()) {
             sql.append(" AND (ao.code LIKE ? OR ao.city LIKE ?)");
             params.add("%" + origin + "%");
@@ -170,7 +177,7 @@ public class SQLiteFlightDAO implements FlightDAO {
 
     @Override
     public void markDeparted(LocalDateTime now) {
-        String sql = "UPDATE flights SET status = 'DEPARTED' WHERE status = 'SCHEDULED' AND departure_datetime < ?";
+        String sql = "UPDATE flights SET status = 'DEPARTED' WHERE status = 'SCHEDULED' AND departure_datetime <= ?";
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
             ps.setString(1, DateTimeUtil.toDb(now));
             ps.executeUpdate();

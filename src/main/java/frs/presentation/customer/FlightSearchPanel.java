@@ -5,6 +5,8 @@ import frs.business.control.BookingController;
 import frs.business.control.FlightSearchController;
 import frs.business.control.PaymentController;
 import frs.business.control.PromotionController;
+import frs.presentation.common.DepartureRefresh;
+import frs.presentation.common.Refreshable;
 import frs.business.domain.Aircraft;
 import frs.business.domain.Airport;
 import frs.business.domain.Flight;
@@ -34,7 +36,8 @@ import java.util.Optional;
  * entry point into booking (FR 3.2/3.5): seat selection -> review (with promo
  * code) -> create -> payment if needed -> confirmation.
  */
-public class FlightSearchPanel extends JPanel {
+public class FlightSearchPanel extends JPanel implements Refreshable {
+    private final DepartureRefresh departures = new DepartureRefresh(this, this::refresh);
     private static final String[] COLUMNS = {
             "Flight #", "Airline", "Origin", "Destination", "Departure", "Arrival", "Seats Left", "Price"
     };
@@ -50,6 +53,8 @@ public class FlightSearchPanel extends JPanel {
     private final DefaultTableModel tableModel;
     private final JTable resultsTable;
     private final JLabel statusLabel = new JLabel(" ");
+    private final JLabel banner = new JLabel();
+    private final java.util.function.Consumer<Promotion> offerListener = this::showOffer;
     private final Timer debounceTimer;
     private List<Flight> currentResults = new ArrayList<>();
 
@@ -161,14 +166,25 @@ public class FlightSearchPanel extends JPanel {
         runSearch(); // show all upcoming flights by default
     }
 
-    private JComponent buildPromoBanner() {
-        Optional<Promotion> promo = promotionController.getCurrentMonthPromotion();
-        if (promo.isEmpty()) {
-            return new JPanel();
-        }
-        Promotion p = promo.get();
-        JLabel banner = new JLabel("This month: " + p.getTitle() + " — use code " + p.getCode()
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        promotionController.addOfferListener(offerListener);
+        promotionController.getCurrentMonthPromotion().ifPresent(this::showOffer);
+    }
+
+    @Override
+    public void removeNotify() {
+        promotionController.removeOfferListener(offerListener);
+        super.removeNotify();
+    }
+
+    private void showOffer(Promotion p) {
+        banner.setText("This month: " + p.getTitle() + " — use code " + p.getCode()
                 + " for " + p.getDiscountPercent() + "% off!");
+    }
+
+    private JComponent buildPromoBanner() {
         banner.setOpaque(true);
         banner.setBackground(new Color(0xFFF3CD));
         banner.setForeground(new Color(0x7A5A00));
@@ -215,6 +231,9 @@ public class FlightSearchPanel extends JPanel {
         runSearch();
     }
 
+    @Override
+    public void refresh() { runSearch(); }
+
     void runSearch() {
         String origin = originField.getSelected() != null ? originField.getSelected().getCode() : originField.getText();
         String destination = destinationField.getSelected() != null ? destinationField.getSelected().getCode() : destinationField.getText();
@@ -231,6 +250,7 @@ public class FlightSearchPanel extends JPanel {
     }
 
     private void populateTable(List<Flight> flights) {
+        departures.track(flights);
         currentResults = flights;
         tableModel.setRowCount(0);
         bookButton.setEnabled(false);
