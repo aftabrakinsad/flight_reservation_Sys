@@ -40,6 +40,7 @@ public class Main {
         FlightSearchController flightSearchController =
                 new FlightSearchController(new SQLiteFlightDAO(), new SQLiteAirportDAO(), new SQLiteAircraftDAO());
         PromotionController promotionController = new PromotionController(new SQLitePromotionDAO());
+        promotionController.refreshMonth();
         PaymentController paymentController =
                 new PaymentController(new SQLitePaymentDAO(), new SQLiteReservationDAO(), new SQLiteFlightDAO());
         BookingController bookingController = new BookingController(new SQLiteReservationDAO(), new SQLiteFlightDAO(),
