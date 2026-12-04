@@ -8,6 +8,7 @@ import frs.business.domain.Airport;
 import frs.business.domain.Flight;
 import frs.presentation.common.ObjectTableModel;
 import frs.presentation.common.DepartureRefresh;
+import frs.presentation.common.FlightTable;
 import frs.presentation.common.Refreshable;
 import frs.presentation.common.Theme;
 import frs.util.DateTimeUtil;
@@ -27,7 +28,7 @@ public class FlightManagementView extends JPanel implements Refreshable {
     private final AirportController airportController;
     private final AircraftController aircraftController;
     private final ObjectTableModel<Flight> tableModel;
-    private final JTable table;
+    private final FlightTable table;
     private final Map<String, Airport> airportsByCode = new HashMap<>();
     private final Map<Integer, Aircraft> aircraftById = new HashMap<>();
 
@@ -55,11 +56,7 @@ public class FlightManagementView extends JPanel implements Refreshable {
         columns.put("Price", f -> String.format("$%.2f", f.getPrice()));
         columns.put("Status", Flight::getStatus);
         tableModel = new ObjectTableModel<>(columns);
-        table = new JTable(tableModel);
-        table.setRowHeight(26);
-        table.getTableHeader().setFont(Theme.FONT_LABEL.deriveFont(Font.BOLD));
-        table.setFont(Theme.FONT_LABEL);
-        table.setFillsViewportHeight(true);
+        table = new FlightTable(tableModel);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getSelectionModel().addListSelectionListener(e -> updateButtonStates());
 
@@ -110,6 +107,7 @@ public class FlightManagementView extends JPanel implements Refreshable {
         var flights = flightController.findAll();
         departures.track(flights);
         tableModel.setRows(flights);
+        table.fitColumns();
         updateButtonStates();
     }
 
