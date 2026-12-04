@@ -161,7 +161,7 @@ public class AgentReservationsView extends JPanel implements Refreshable {
         }
         confirmationButton.setEnabled(true);
         paymentsButton.setEnabled(true);
-        modifyButton.setEnabled("CONFIRMED".equals(reservation.getStatus()));
+        modifyButton.setEnabled(bookingController.canModify(reservation));
         cancelButton.setEnabled("CONFIRMED".equals(reservation.getStatus()) || "PENDING_PAYMENT".equals(reservation.getStatus()));
     }
 
