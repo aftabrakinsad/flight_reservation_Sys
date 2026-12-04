@@ -7,6 +7,7 @@ import frs.business.domain.Aircraft;
 import frs.business.domain.Airport;
 import frs.business.domain.Flight;
 import frs.presentation.common.ObjectTableModel;
+import frs.presentation.common.DepartureRefresh;
 import frs.presentation.common.Refreshable;
 import frs.presentation.common.Theme;
 import frs.util.DateTimeUtil;
@@ -21,6 +22,7 @@ import java.util.Map;
 
 /** Admin tab: list every flight, add/update/cancel/remove. */
 public class FlightManagementView extends JPanel implements Refreshable {
+    private final DepartureRefresh departures = new DepartureRefresh(this, this::refresh);
     private final FlightManagementController flightController;
     private final AirportController airportController;
     private final AircraftController aircraftController;
@@ -105,7 +107,9 @@ public class FlightManagementView extends JPanel implements Refreshable {
         airportController.findAll().forEach(a -> airportsByCode.put(a.getCode(), a));
         aircraftById.clear();
         aircraftController.findAll().forEach(a -> aircraftById.put(a.getId(), a));
-        tableModel.setRows(flightController.findAll());
+        var flights = flightController.findAll();
+        departures.track(flights);
+        tableModel.setRows(flights);
         updateButtonStates();
     }
 
