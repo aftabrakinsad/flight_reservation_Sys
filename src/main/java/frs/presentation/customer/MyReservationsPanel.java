@@ -135,7 +135,7 @@ public class MyReservationsPanel extends JPanel implements Refreshable {
         String status = currentReservations.get(row).getStatus();
         confirmationButton.setEnabled(true);
         paymentsButton.setEnabled(true);
-        modifyButton.setEnabled("CONFIRMED".equals(status));
+        modifyButton.setEnabled(bookingController.canModify(currentReservations.get(row)));
         cancelButton.setEnabled("CONFIRMED".equals(status) || "PENDING_PAYMENT".equals(status));
     }
 
