@@ -41,7 +41,7 @@ with zipfile.ZipFile('target/flight-reservation-system.jar') as z:
         for n in names:
             print(hashlib.sha256(z.read(n)).hexdigest(),n,file=out)
     print('Runtime entries',len(names),'SHA256',digest)
-    if digest != '637ea0b1707dd650be41719b12a6dcc5eaee09e0425366fcfe445dd9fa954b7c23d':
+    if digest != 'ea0b1707dd650be41719b12a6dcc5eaee09e0425366fcfe445dd9fa954b7c23d':
         raise SystemExit('Runtime content differs from the packaged candidate. Compare entry hashes in evidence.')
 '@ | python -
     if ($LASTEXITCODE -ne 0) { throw 'Runtime comparison failed' }
