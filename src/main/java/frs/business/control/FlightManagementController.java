@@ -7,6 +7,7 @@ import frs.business.domain.Role;
 import frs.data.dao.AircraftDAO;
 import frs.data.dao.FlightDAO;
 import frs.data.dao.ReservationDAO;
+import frs.data.dao.RouteDAO;
 import frs.data.db.TransactionManager;
 import frs.util.Validation;
 
@@ -18,13 +19,15 @@ public class FlightManagementController {
     private final FlightDAO flightDAO;
     private final AircraftDAO aircraftDAO;
     private final ReservationDAO reservationDAO;
+    private final RouteDAO routeDAO;
     private final BookingController bookingController;
 
     public FlightManagementController(FlightDAO flightDAO, AircraftDAO aircraftDAO, ReservationDAO reservationDAO,
-                                       BookingController bookingController) {
+                                       RouteDAO routeDAO, BookingController bookingController) {
         this.flightDAO = flightDAO;
         this.aircraftDAO = aircraftDAO;
         this.reservationDAO = reservationDAO;
+        this.routeDAO = routeDAO;
         this.bookingController = bookingController;
     }
 
@@ -77,6 +80,10 @@ public class FlightManagementController {
         }
         if (origin == null || destination == null || origin.equals(destination)) {
             throw new IllegalArgumentException("Origin and destination must be different.");
+        }
+        if (routeDAO.findByAirports(origin, destination).isEmpty()) {
+            throw new IllegalArgumentException("There is no route from " + origin + " to " + destination
+                    + ". Add it on the Routes tab first.");
         }
         if (departure == null || arrival == null || !arrival.isAfter(departure)) {
             throw new IllegalArgumentException("Arrival must be after departure.");

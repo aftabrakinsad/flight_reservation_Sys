@@ -36,8 +36,10 @@ an out-of-date schema.
 mvn test
 ```
 
-23 JUnit 5 tests (`src/test/java/frs/test/`) run against an isolated temp database created on
-the fly — never the real one above. `BookingFlowTest` covers seat selection, pricing/promo
+34 JUnit 5 tests (`src/test/java/frs/test/`) run against an isolated temp database created on
+the fly — never the real one above. `CustomerSignUpTest` covers self-service sign-up, including
+its validation and duplicate-username guard, and `RouteManagementTest` covers route management and the
+rule that a flight can only be scheduled on an existing route. `BookingFlowTest` covers seat selection, pricing/promo
 codes, payment (approve/decline/lockout), the $0 auto-confirm path, the startup hold-expiry
 sweep, modify (fare charge and refund) and cancellation refund tiers. `AdminManagementTest`
 covers Flight/Aircraft/Airport/Customer management, including the access-control and
@@ -49,8 +51,8 @@ stranded-booking guards described below.
 |----|-------------|-------|
 | 3.1 | Flight search and viewing | `FlightSearchPanel`, live/debounced search by airport code or city |
 | 3.2 | Booking management | Seat selection from a generated seat map → fare review → booking → payment if needed; modify and cancel an existing reservation |
-| 3.3 | Customer management | Self-service profile (`CustomerProfilePanel`) and Agent-side customer management (`CustomerManagementView`), including walk-in (no-login) customers |
-| 3.4 | Flight management | Admin dashboard: Flights, Aircraft, Airports (add/update/cancel/remove), plus a read-only Schedules view shared with Agent |
+| 3.3 | Customer management | Self-service sign-up from the login screen (`SignUpDialog`, `AuthController.registerCustomer`), self-service profile (`CustomerProfilePanel`) and Agent-side customer management (`CustomerManagementView`), including walk-in (no-login) customers |
+| 3.4 | Flight management | Admin dashboard: Flights, Aircraft, Airports and Routes (add/update/cancel/remove), plus a read-only Schedules view shared with Agent. A flight can only be scheduled on an existing route. |
 | 3.5 | Payment processing | Simulated card gateway, Luhn-validated card details, a 15-minute seat hold, a 3-declined-card lockout, a full per-attempt payment audit trail |
 | 3.6 | Database connectivity | SQLite via `sqlite-jdbc`, schema in `src/main/resources/schema.sql` |
 | 3.7 | Monthly promotion | One active promotion chosen genuinely at random per calendar month, shown once to a signed-in Customer and as a standing banner on the search screen |
@@ -108,4 +110,6 @@ A few deliberate simplifications, worth knowing about before reading too much in
   `AircraftController`, `AirportController`); the booking/payment controllers, shared by Customer
   self-service and Agent-assisted booking, are not role-gated by reservation ownership — that
   would need a separate authorization pass beyond this project's scope.
-- There is no `routes` entity distinct from a flight's origin/destination airports.
+- A route is an airport pair (`Route`, managed on the Admin Routes tab). Flights still store their own
+  origin and destination, and `FlightManagementController` checks the pair is a defined route. A database
+  created before routes existed gets a route for every pair its flights already use on its next launch.

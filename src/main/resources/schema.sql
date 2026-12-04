@@ -38,6 +38,16 @@ CREATE TABLE IF NOT EXISTS airports (
     city TEXT NOT NULL
 );
 
+-- Routes the airline operates. A flight may only be scheduled on one of these
+-- (enforced in FlightManagementController), see frs.business.domain.Route.
+CREATE TABLE IF NOT EXISTS routes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    origin TEXT NOT NULL REFERENCES airports(code),
+    destination TEXT NOT NULL REFERENCES airports(code),
+    UNIQUE (origin, destination),
+    CHECK (origin <> destination)
+);
+
 CREATE TABLE IF NOT EXISTS flights (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     flight_number TEXT NOT NULL,

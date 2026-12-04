@@ -11,6 +11,7 @@ import frs.business.control.FlightManagementController;
 import frs.business.control.FlightSearchController;
 import frs.business.control.PaymentController;
 import frs.business.control.PromotionController;
+import frs.business.control.RouteController;
 import frs.data.dao.SQLiteAircraftDAO;
 import frs.data.dao.SQLiteAirportDAO;
 import frs.data.dao.SQLiteCustomerDAO;
@@ -18,6 +19,7 @@ import frs.data.dao.SQLiteFlightDAO;
 import frs.data.dao.SQLitePaymentDAO;
 import frs.data.dao.SQLitePromotionDAO;
 import frs.data.dao.SQLiteReservationDAO;
+import frs.data.dao.SQLiteRouteDAO;
 import frs.data.dao.SQLiteUserDAO;
 import frs.data.db.DatabaseManager;
 import frs.data.db.DataSeeder;
@@ -47,15 +49,17 @@ public class Main {
         CustomerController customerController = new CustomerController(new SQLiteCustomerDAO(), new SQLiteUserDAO());
         FlightManagementController flightManagementController =
                 new FlightManagementController(new SQLiteFlightDAO(), new SQLiteAircraftDAO(),
-                        new SQLiteReservationDAO(), bookingController);
+                        new SQLiteReservationDAO(), new SQLiteRouteDAO(), bookingController);
         AircraftController aircraftController =
                 new AircraftController(new SQLiteAircraftDAO(), new SQLiteFlightDAO(), new SQLiteReservationDAO());
         AirportController airportController = new AirportController(new SQLiteAirportDAO());
+        RouteController routeController =
+                new RouteController(new SQLiteRouteDAO(), new SQLiteAirportDAO(), new SQLiteFlightDAO());
 
         SwingUtilities.invokeLater(() -> {
             MainFrame frame = new MainFrame(authController, flightSearchController, bookingController,
                     paymentController, promotionController, customerController, flightManagementController,
-                    aircraftController, airportController);
+                    aircraftController, airportController, routeController);
             frame.setVisible(true);
         });
     }

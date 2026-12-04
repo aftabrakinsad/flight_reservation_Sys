@@ -18,7 +18,7 @@ public class LoginPanel extends GradientPanel {
 
         RoundedPanel card = new RoundedPanel(new GridBagLayout(), 24, Theme.SURFACE);
         card.setBorder(new EmptyBorder(36, 44, 30, 44));
-        card.setPreferredSize(new Dimension(380, 420));
+        card.setPreferredSize(new Dimension(380, 480));
 
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(6, 0, 6, 0);
@@ -86,6 +86,17 @@ public class LoginPanel extends GradientPanel {
         gbc.insets = new Insets(6, 0, 0, 0);
         card.add(loginButton, gbc);
 
+        JButton signUpButton = new JButton("New customer? Create an account");
+        signUpButton.setBorderPainted(false);
+        signUpButton.setContentAreaFilled(false);
+        signUpButton.setFocusPainted(false);
+        signUpButton.setForeground(Theme.PRIMARY);
+        signUpButton.setFont(Theme.FONT_LABEL);
+        signUpButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        gbc.gridy = 9;
+        gbc.insets = new Insets(10, 0, 0, 0);
+        card.add(signUpButton, gbc);
+
         add(card);
 
         Runnable attemptLogin = () -> {
@@ -103,5 +114,21 @@ public class LoginPanel extends GradientPanel {
 
         loginButton.addActionListener(e -> attemptLogin.run());
         passwordField.addActionListener(e -> attemptLogin.run());
+
+        // A new account signs straight in, so the customer lands on their dashboard.
+        signUpButton.addActionListener(e -> {
+            SignUpDialog dialog = new SignUpDialog(SwingUtilities.getWindowAncestor(this), authController);
+            dialog.setVisible(true);
+            if (dialog.isCreated()) {
+                Optional<User> user = authController.login(dialog.getUsername(), dialog.takePassword());
+                if (user.isPresent()) {
+                    errorLabel.setText(" ");
+                    onLoginSuccess.accept(user.get());
+                } else {
+                    usernameField.setText(dialog.getUsername());
+                    errorLabel.setText("Account created. Please sign in.");
+                }
+            }
+        });
     }
 }

@@ -49,6 +49,8 @@ public class PaymentDialog extends JDialog {
         for (int m = 1; m <= 12; m++) monthCombo.addItem(m);
         int currentYear = Year.now().getValue();
         for (int y = currentYear; y <= currentYear + 10; y++) yearCombo.addItem(y);
+        // Default to the current month, so an untouched expiry is never already in the past.
+        monthCombo.setSelectedItem(java.time.LocalDate.now().getMonthValue());
 
         JPanel form = new JPanel(new GridBagLayout());
         form.setOpaque(false);
