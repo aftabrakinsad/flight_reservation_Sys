@@ -263,4 +263,22 @@ class AdminManagementTest extends TestDatabaseSupport {
         customerController.updateProfile(walkIn);
         assertEquals("403-555-9999", customerController.findById(walkIn.getId()).orElseThrow().getPhone());
     }
+
+    @Test
+    void layoutAndAircraftChangesMustPreserveTheBookedCabin() {
+        Aircraft original = aircraftController.addAircraft("Two cabins", 5, 4, 0, 1);
+        Aircraft replacement = aircraftController.addAircraft("Economy only", 5, 4, 0, 0);
+        LocalDateTime dep = LocalDateTime.now().plusDays(4);
+        Flight flight = flightController.addFlight("CAB1", "Test Air", "YYC", "YYZ", dep,
+                dep.plusHours(3), original.getId(), 100);
+        int userId = new SQLiteUserDAO().findByUsername("cust1").orElseThrow().getId();
+        int customerId = new SQLiteCustomerDAO().findByUserId(userId).orElseThrow().getId();
+        bookingController.createBooking(customerId, flight.getId(), "1A", "FREEFLIGHT", null);
+        Aircraft edited = new Aircraft(original.getId(), original.getModel(), 5, 4, 0, 0);
+        assertThrows(IllegalStateException.class, () -> aircraftController.updateAircraft(edited));
+        Flight reassigned = new Flight(flight.getId(), flight.getFlightNumber(), flight.getAirline(),
+                flight.getOrigin(), flight.getDestination(), dep, dep.plusHours(3), replacement.getId(),
+                flight.getPrice(), flight.getStatus(), flight.getSeatsAvailable());
+        assertThrows(IllegalStateException.class, () -> flightController.updateFlight(reassigned));
+    }
 }

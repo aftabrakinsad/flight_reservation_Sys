@@ -9,6 +9,7 @@ import frs.business.control.PaymentResult;
 import frs.business.control.PromoQuote;
 import frs.business.control.PromotionController;
 import frs.business.domain.Aircraft;
+import frs.business.domain.AuthorizationException;
 import frs.business.domain.Customer;
 import frs.business.domain.Flight;
 import frs.business.domain.PaymentMethod;
@@ -25,6 +26,9 @@ import frs.data.dao.SQLitePaymentDAO;
 import frs.data.dao.SQLitePromotionDAO;
 import frs.data.dao.SQLiteReservationDAO;
 import frs.data.dao.SQLiteUserDAO;
+import frs.app.SessionManager;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Statement;
@@ -43,6 +47,17 @@ class BookingFlowTest extends TestDatabaseSupport {
             new PaymentController(new SQLitePaymentDAO(), new SQLiteReservationDAO(), new SQLiteFlightDAO());
     private final BookingController bookingController = new BookingController(new SQLiteReservationDAO(),
             new SQLiteFlightDAO(), new SQLiteAircraftDAO(), promotionController, paymentController);
+
+    @BeforeEach
+    void signIn() {
+        User user = new SQLiteUserDAO().findByUsername("cust1").orElseThrow();
+        SessionManager.getInstance().login(user, new SQLiteCustomerDAO().findByUserId(user.getId()).orElseThrow());
+    }
+
+    @AfterEach
+    void signOut() {
+        SessionManager.getInstance().logout();
+    }
 
     private int custUserId() {
         return new SQLiteUserDAO().findByUsername("cust1").orElseThrow().getId();
@@ -335,5 +350,71 @@ class BookingFlowTest extends TestDatabaseSupport {
         assertTrue(refunded >= 0);
         assertEquals("CANCELLED", bookingController.findByIdOrThrow(farRes.getId()).getStatus());
         assertThrows(IllegalStateException.class, () -> bookingController.cancelReservation(farRes.getId()));
+    }
+
+    private Flight futureFlight(String number) {
+        LocalDateTime departure = LocalDateTime.now().plusDays(5);
+        return new SQLiteFlightDAO().insert(number, "Test Air", "YYC", "YYZ", departure,
+                departure.plusHours(3), sb101().getAircraftId(), 200);
+    }
+
+    @Test
+    void seatIdentityIsConsistentAcrossBookingAndModification() {
+        int flight = futureFlight("CASE1").getId();
+        Reservation first = bookingController.createBooking(custId(), flight, "1a", "FREEFLIGHT", custUserId());
+        assertEquals("1A", first.getSeatLabel());
+        assertThrows(IllegalStateException.class,
+                () -> bookingController.createBooking(custId(), flight, "1A", "", custUserId()));
+        Reservation second = bookingController.createBooking(custId(), flight, "1B", "FREEFLIGHT", custUserId());
+        assertThrows(IllegalStateException.class,
+                () -> bookingController.applyModification(second.getId(), flight, "1a"));
+        assertEquals("2A", bookingController.applyModification(second.getId(), flight, "2a").getSeatLabel());
+    }
+
+    @Test
+    void customerAccessFollowsTheSessionAndAgentsCanStillAssist() {
+        int owner = custId();
+        int id = bookingController.createBooking(owner, futureFlight("AUTH1").getId(), "1A",
+                "FREEFLIGHT", custUserId()).getId();
+        User other = new SQLiteUserDAO().findByUsername("cust2").orElseThrow();
+        SessionManager.getInstance().login(other, new SQLiteCustomerDAO().findByUserId(other.getId()).orElseThrow());
+        assertThrows(AuthorizationException.class, () -> bookingController.cancelReservation(id));
+        assertThrows(AuthorizationException.class, () -> bookingController.findByCustomer(owner));
+        assertThrows(AuthorizationException.class, bookingController::findAll);
+        assertThrows(AuthorizationException.class, () -> paymentController.findByReservation(id));
+        assertThrows(AuthorizationException.class, () -> paymentController.refund(id, 1));
+        SessionManager.getInstance().logout();
+        assertThrows(AuthorizationException.class, () -> bookingController.findByIdOrThrow(id));
+        SessionManager.getInstance().login(new SQLiteUserDAO().findByUsername("agent1").orElseThrow(), null);
+        assertEquals("CONFIRMED", bookingController.findByIdOrThrow(id).getStatus());
+        bookingController.cancelReservation(id);
+        assertEquals("CANCELLED", bookingController.findByIdOrThrow(id).getStatus());
+    }
+
+    @Test
+    void cancelledTargetInvalidatesAnEarlierQuote() {
+        Flight source = futureFlight("MOVE1");
+        Flight target = futureFlight("MOVE2");
+        Reservation r = bookingController.createBooking(custId(), source.getId(), "1A", "FREEFLIGHT", custUserId());
+        bookingController.quoteModification(r, target.getId(), "1A");
+        target.setStatus(Flight.Status.CANCELLED);
+        new SQLiteFlightDAO().update(target);
+        assertThrows(IllegalStateException.class, () -> bookingController.quoteModification(r, target.getId(), "1A"));
+        assertThrows(IllegalStateException.class, () -> bookingController.applyModification(r.getId(), target.getId(), "1A"));
+        assertEquals(source.getId(), bookingController.findByIdOrThrow(r.getId()).getFlightId());
+    }
+
+    @Test
+    void elapsedDepartureBlocksChangesEvenBeforeStatusRefresh() {
+        Flight source = futureFlight("PAST1");
+        Flight target = futureFlight("PAST2");
+        Reservation r = bookingController.createBooking(custId(), source.getId(), "1A", "FREEFLIGHT", custUserId());
+        assertTrue(bookingController.canModify(r));
+        LocalDateTime past = LocalDateTime.now().minusDays(1);
+        new SQLiteFlightDAO().update(new Flight(source.getId(), source.getFlightNumber(), source.getAirline(),
+                source.getOrigin(), source.getDestination(), past, past.plusHours(3), source.getAircraftId(),
+                source.getPrice(), Flight.Status.SCHEDULED, source.getSeatsAvailable()));
+        assertFalse(bookingController.canModify(r));
+        assertThrows(IllegalStateException.class, () -> bookingController.applyModification(r.getId(), target.getId(), "1A"));
     }
 }
