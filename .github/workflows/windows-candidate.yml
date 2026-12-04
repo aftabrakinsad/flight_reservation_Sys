@@ -1,0 +1,26 @@
+name: Windows candidate rehearsal
+on:
+  push:
+    branches: [qa/windows-v3]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build combined source and exercise the Windows GUI
+        shell: pwsh
+        run: ./Check-Candidate.ps1
+      - name: Save demo evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-demo
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: warn
