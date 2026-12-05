@@ -1,6 +1,7 @@
 package frs.util;
 
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 
 public final class DateTimeUtil {
@@ -19,7 +20,6 @@ public final class DateTimeUtil {
     }
 
     public static String currentYearMonth() {
-        LocalDateTime now = LocalDateTime.now();
-        return String.format("%04d-%02d", now.getYear(), now.getMonthValue());
+        return YearMonth.now().toString();
     }
 }
