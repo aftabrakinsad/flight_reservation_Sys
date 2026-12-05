@@ -111,8 +111,3 @@ CREATE TABLE IF NOT EXISTS monthly_promotions (
     selected_at TEXT NOT NULL DEFAULT (datetime('now')),
     shown_at TEXT
 );
-
-CREATE TABLE IF NOT EXISTS app_settings (
-    key TEXT PRIMARY KEY,
-    value TEXT
-);

@@ -15,18 +15,18 @@ public final class TransactionManager {
     public static <T> T inTransaction(Supplier<T> work) {
         Connection conn = DatabaseManager.getInstance().getConnection();
         try {
-            boolean alreadyInTransaction = !conn.getAutoCommit();
-            if (!alreadyInTransaction) conn.setAutoCommit(false);
+            if (!conn.getAutoCommit()) return work.get();
+            conn.setAutoCommit(false);
+            T result;
             try {
-                T result = work.get();
-                if (!alreadyInTransaction) conn.commit();
-                return result;
-            } catch (RuntimeException e) {
-                if (!alreadyInTransaction) safeRollback(conn);
-                throw e;
-            } finally {
-                if (!alreadyInTransaction) conn.setAutoCommit(true);
+                result = work.get();
+                conn.commit();
+            } catch (SQLException | RuntimeException | Error failure) {
+                recover(conn, failure);
+                throw failure;
             }
+            conn.setAutoCommit(true);
+            return result;
         } catch (SQLException e) {
             throw new RuntimeException("Transaction failed", e);
         }
@@ -36,11 +36,20 @@ public final class TransactionManager {
         inTransaction(() -> { work.run(); return null; });
     }
 
-    private static void safeRollback(Connection conn) {
+    // Enabling auto-commit can commit pending writes. Roll back first, even
+    // when the failure came from commit itself (e.g. a deferred constraint).
+    private static void recover(Connection conn, Throwable failure) {
         try {
             conn.rollback();
-        } catch (SQLException ignored) {
-            // best-effort: the connection may already be unusable, the original exception is what matters
+            conn.setAutoCommit(true);
+        } catch (SQLException recoveryFailure) {
+            failure.addSuppressed(recoveryFailure);
+            // Never let a later operation reuse a transaction of uncertain state.
+            try {
+                conn.close();
+            } catch (SQLException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
         }
     }
 }

@@ -6,6 +6,7 @@ import frs.business.domain.User;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.time.ZoneId;
 
 /** Shared top bar (app name, role badge, logout) reused by every role's dashboard. */
 public class AppHeaderPanel extends JPanel {
@@ -37,6 +38,11 @@ public class AppHeaderPanel extends JPanel {
             onLogout.run();
         });
 
+        JLabel clock = new JLabel("All flights use " + ZoneId.systemDefault().getId() + " time");
+        clock.setForeground(Color.WHITE);
+        clock.setFont(Theme.FONT_LABEL);
+        clock.setToolTipText("Departure and arrival use the same computer clock for every airport.");
+        rightSide.add(clock);
         rightSide.add(roleBadge);
         rightSide.add(logoutButton);
         add(rightSide, BorderLayout.EAST);

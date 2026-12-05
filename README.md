@@ -50,7 +50,12 @@ stranded-booking guards described below.
   `java "-Duser.home=./skybook-demo" -jar flight-reservation-system.jar`.
   If a confirmed ticket and its payment balance disagree, changes and cancellations
   stop for review. The app never creates a historical payment to fill a gap.
-- All schedules use one shared local clock. Only future scheduled flights can be edited or
+- Every airport uses the computer clock shown in the dashboard header. Keep the same
+  time zone when reopening a database. Stored times have no offset. Refund cutoffs use
+  24 clock hours, so daylight saving changes can affect elapsed time. For a consistent
+  demonstration, use a fresh profile and launch every session with the same JVM zone
+  (for example, add `-Duser.timezone=UTC` before `-jar`).
+- Only future scheduled flights can be edited or
   cancelled. Once a flight has booking history, create a new flight to change the route.
   A scheduled service is unique by carrier, flight number, route and departure second.
   Aircraft entries describe reusable seating layouts. Visible schedules refresh at departure.
@@ -135,3 +140,12 @@ A few deliberate simplifications, worth knowing about before reading too much in
 - Booking and payment controllers restrict customers to their own reservations. Agents
   can assist other customers. Administrators retain access for flight management and refunds.
 - There is no `routes` entity distinct from a flight's origin/destination airports.
+
+
+### Database boundaries
+
+Controllers use DAO interfaces and share the transaction helper for related writes.
+The helper and SQLite DAOs use one desktop connection. A database port must also
+review connection setup, schema, seeding and transaction behavior. A server deployment
+would need separate connections per unit of work. Existing databases retain any
+legacy settings table. New databases omit it.
