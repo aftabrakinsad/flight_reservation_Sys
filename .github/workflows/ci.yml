@@ -1,0 +1,71 @@
+name: CI
+
+# Runs on every push and every pull request, on any branch, plus a manual
+# "Run workflow" button on the Actions tab.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build and test (JDK 17)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+          # Keeps ~/.m2 between runs so Maven isn't re-downloading JUnit and
+          # SQLite every time. First run is slow, the rest are quick.
+          cache: maven
+
+      # GitHub's runners have no screen attached. Our tests never open a
+      # window, but if someone later writes one that touches Swing, headless
+      # mode turns a baffling HeadlessException into a non-event.
+      - name: Run tests
+        run: mvn -B -ntp -Djava.awt.headless=true test
+
+      # Tests passing isn't the whole story - the JAR is what gets submitted,
+      # so check it still assembles.
+      - name: Package the application
+        run: mvn -B -ntp -Djava.awt.headless=true package -DskipTests
+
+      - name: Write test counts to the run summary
+        if: always()
+        run: |
+          echo "### Test results" >> "$GITHUB_STEP_SUMMARY"
+          if [ -d target/surefire-reports ]; then
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            grep -h "Tests run" target/surefire-reports/*.txt >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No surefire reports were produced - the build failed before the tests ran." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Uploaded even on failure. That's precisely when you want the stack
+      # traces, and reading them here beats scrolling the whole build log.
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload the runnable JAR
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flight-reservation-system-jar
+          path: target/flight-reservation-system.jar
+          if-no-files-found: error
+          retention-days: 14
